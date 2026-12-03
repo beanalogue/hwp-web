@@ -559,6 +559,9 @@ function openMenuSheet() {
     item('드라이브에서 열기', drive.currentUser() ? '문서함' : '로그인 필요', () =>
       openDriveSheet({ mode: 'open' }), 'drive-open'),
     el('div', { class: 'hwp-menu__sep' }),
+    item('📄 PDF 작업실', '합치기·나누기·PDF↔Word·OCR (새 창)', () =>
+      window.open('https://beanalogue.github.io/pdf-lab/', '_blank', 'noopener'), 'pdf-lab'),
+    el('div', { class: 'hwp-menu__sep' }),
     item('손서명 넣기', '그려서 서명', () => openSignatureSheet(), 'signature'),
     item('도장·직인 넣기', '한 번 등록해 원탭', () => openStampSheet(), 'stamp'),
     item('자주 쓰는 문구 넣기', '소속·직위·성명', () => openPhraseSheet(), 'phrases'),
@@ -570,9 +573,6 @@ function openMenuSheet() {
     item('PDF로 저장', '인쇄 창에서 PDF 선택', () => runCommand('file:print-to-pdf'), 'pdf'),
     item('드라이브에 저장', drive.currentUser() ? '덮어쓰기·새 파일' : '로그인 필요', () =>
       saveToDrive(), 'drive-save'),
-    el('div', { class: 'hwp-menu__sep' }),
-    item('📄 PDF 작업실', '합치기·나누기·PDF↔Word·OCR (새 창)', () =>
-      window.open('https://beanalogue.github.io/pdf-lab/', '_blank', 'noopener'), 'pdf-lab'),
     el('div', { class: 'hwp-menu__sep' }),
     item('화면 맞춤', `지금 ${zoomPercent()}%`, () => {
       runCommand('view:zoom-fit-width')
