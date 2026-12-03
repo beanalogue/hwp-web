@@ -1197,3 +1197,477 @@
     justify-content: flex-end;
   }
 }
+
+/* ─── 서명·도장 탭 ─────────────────────────────────────── */
+
+.hwp-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--ui-border-subtle, #e4e4e4);
+  border-radius: 10px;
+  background: var(--ui-surface-raised, #f7f7f5);
+}
+
+.hwp-tabs__tab {
+  flex: 1 1 auto;
+  min-height: 38px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-text-muted, #666666);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hwp-tabs__tab.is-active {
+  background: var(--ui-surface, #ffffff);
+  color: var(--ui-text, #182c2e);
+  box-shadow: 0 1px 3px rgba(16, 24, 32, 0.14);
+}
+
+/* ─── 도장·직인 ────────────────────────────────────────── */
+
+.hwp-stamp__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+}
+
+.hwp-stamp__item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--ui-border-subtle, #ececec);
+  border-radius: 10px;
+  background: var(--ui-surface-raised, #fafafa);
+}
+
+.hwp-stamp__thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 84px;
+  padding: 4px;
+  border: 1px dashed var(--ui-border, #cccccc);
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.hwp-stamp__thumb img {
+  max-width: 100%;
+  max-height: 76px;
+  object-fit: contain;
+}
+
+.hwp-stamp__itemfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hwp-stamp__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ui-text-muted, #666666);
+}
+
+.hwp-stamp__make {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.hwp-stamp__form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hwp-stamp__half {
+  flex: 1 1 120px;
+}
+
+.hwp-stamp__select {
+  min-height: 38px;
+}
+
+.hwp-stamp__previewbox {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 150px;
+  height: 150px;
+  border: 1px solid var(--ui-border-subtle, #e4e4e4);
+  border-radius: 10px;
+  /* 도장은 흰 종이 위에 찍히는 그림이라 미리보기 바탕은 늘 흰색 */
+  background:
+    linear-gradient(45deg, #f2f2f2 25%, transparent 25%) 0 0 / 12px 12px,
+    linear-gradient(-45deg, #f2f2f2 25%, transparent 25%) 0 6px / 12px 12px,
+    linear-gradient(45deg, transparent 75%, #f2f2f2 75%) 6px -6px / 12px 12px,
+    linear-gradient(-45deg, transparent 75%, #f2f2f2 75%) -6px 0 / 12px 12px,
+    #ffffff;
+}
+
+.hwp-stamp__preview {
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 640px) {
+  .hwp-stamp__make {
+    flex-direction: column-reverse;
+    align-items: center;
+  }
+
+  .hwp-stamp__form {
+    width: 100%;
+  }
+
+  .hwp-stamp__previewbox {
+    width: 132px;
+    height: 132px;
+  }
+}
+
+/* ─── Word 문서 보기 ───────────────────────────────────── */
+
+.hwp-docx {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hwp-docx__head {
+  gap: 8px;
+}
+
+.hwp-docx__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.hwp-docx__frame {
+  max-height: min(52vh, 620px);
+  padding: 14px;
+  overflow: auto;
+  border: 1px solid var(--ui-border-subtle, #e4e4e4);
+  border-radius: 10px;
+  background: #ecebe7;
+}
+
+.hwp-docx__page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 38px 42px 46px;
+  border-radius: 2px;
+  background: #ffffff;
+  color: #1c1c1c;
+  font-family: 'NanumMyeongjo', 'Noto Serif KR', serif;
+  font-size: 14.5px;
+  line-height: 1.85;
+  box-shadow: 0 2px 10px rgba(20, 24, 30, 0.16);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.hwp-docx__page h1,
+.hwp-docx__page h2,
+.hwp-docx__page h3,
+.hwp-docx__page h4 {
+  margin: 1.1em 0 0.5em;
+  line-height: 1.45;
+  color: #101010;
+}
+
+.hwp-docx__page h1 {
+  font-size: 1.55em;
+  text-align: center;
+}
+
+.hwp-docx__page h2 {
+  font-size: 1.28em;
+}
+
+.hwp-docx__page h3 {
+  font-size: 1.12em;
+}
+
+.hwp-docx__page p {
+  margin: 0.45em 0;
+}
+
+.hwp-docx__page ul,
+.hwp-docx__page ol {
+  margin: 0.5em 0;
+  padding-left: 1.5em;
+}
+
+.hwp-docx__page table {
+  width: 100%;
+  margin: 0.8em 0;
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+
+.hwp-docx__page th,
+.hwp-docx__page td {
+  padding: 5px 7px;
+  border: 1px solid #b9b9b9;
+  vertical-align: top;
+}
+
+.hwp-docx__page th {
+  background: #f3f2ee;
+  font-weight: 700;
+}
+
+.hwp-docx__page img {
+  max-width: 100%;
+  height: auto;
+}
+
+.hwp-docx__empty {
+  margin: 0;
+  color: #777777;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .hwp-docx__frame {
+    padding: 8px;
+    max-height: none;
+  }
+
+  .hwp-docx__page {
+    padding: 22px 18px 28px;
+    font-size: 14px;
+    line-height: 1.75;
+  }
+}
+
+/* ─── 버전 비교 (Diff) ────────────────────────────────── */
+
+.hwp-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hwp-diff__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border-subtle, #e6e6e6);
+  border-radius: 10px;
+  background: var(--ui-surface-raised, #fafafa);
+}
+
+.hwp-diff__label {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 62px;
+  font-size: 13px;
+}
+
+.hwp-diff__hint {
+  color: var(--ui-text-muted, #888888);
+  font-size: 11px;
+}
+
+.hwp-diff__pick {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hwp-diff__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hwp-diff__name.is-empty {
+  color: var(--ui-text-muted, #999999);
+  font-weight: 400;
+}
+
+.hwp-diff__status:empty {
+  display: none;
+}
+
+.hwp-diff__result {
+  max-height: min(52vh, 620px);
+  overflow: auto;
+  border: 1px solid var(--ui-border-subtle, #e4e4e4);
+  border-radius: 10px;
+  /* 비교 결과는 밝은 종이 위에 그린다 — 어두운 테마에서도 빨강/초록이 읽히게 */
+  background: #ffffff;
+  color: #24292f;
+  font-size: 12px;
+}
+
+.hwp-diff__result[hidden] {
+  display: none;
+}
+
+.hwp-diff__same {
+  padding: 22px 12px;
+  color: #1e8449;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* diff2html 기본 여백을 이 앱의 좁은 시트에 맞춘다 */
+.hwp-diff__result .d2h-wrapper {
+  text-align: left;
+}
+
+/* diff2html 이 스스로 붙이는 파일 머리(이름·RENAMED 배지)는 감추고 우리 줄로 대신한다 */
+.hwp-diff__result .d2h-file-header {
+  display: none;
+}
+
+.hwp-diff__files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e4e4e4;
+  background: #f7f8f8;
+  font-size: 12px;
+  color: #333333;
+}
+
+.hwp-diff__file {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.hwp-diff__arrow {
+  color: #888888;
+}
+
+.hwp-diff__result .d2h-diff-table {
+  table-layout: auto;
+}
+
+.hwp-diff__result .d2h-code-line-ctn,
+.hwp-diff__result .d2h-code-line {
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.hwp-diff__result .d2h-code-linenumber,
+.hwp-diff__result .d2h-code-side-linenumber {
+  font-size: 11px;
+}
+
+.hwp-diff__result .d2h-code-line,
+.hwp-diff__result .d2h-code-side-line {
+  width: auto;
+  font-size: 12px;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 640px) {
+  .hwp-diff__row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .hwp-diff__label {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .hwp-diff__result {
+    max-height: none;
+  }
+}
+
+/* ─── 드라이브에서 고르기 (Diff) ────────────────────────── */
+
+.hwp-drive-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(48vh, 460px);
+  overflow-y: auto;
+}
+
+.hwp-drive-pick__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: none;
+  border-bottom: 1px solid var(--ui-border-subtle, #f0f0f0);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hwp-drive-pick__row:hover,
+.hwp-drive-pick__row:active {
+  background: var(--ui-hover, #f0f0f0);
+}
+
+.hwp-drive-pick__icon {
+  flex: 0 0 auto;
+}
+
+.hwp-drive-pick__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hwp-drive-pick__meta {
+  flex: 0 0 auto;
+  color: var(--ui-text-muted, #888888);
+  font-size: 11px;
+}
+
+.hwp-diff__crumbs {
+  min-height: 32px;
+  font-size: 12px;
+}

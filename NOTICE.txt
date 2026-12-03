@@ -310,3 +310,19 @@ The Apache License 2.0 grants no rights to the names or logos "IeumOffice",
 Contact
 
 Trademark and copyright reports and licensing questions: pblsketch@gmail.com
+
+---------------------------------------------------------------
+S&R 문서실(hwp-web) 웹 껍데기가 더한 구성 요소
+---------------------------------------------------------------
+
+The web shell (shell/) adds three browser libraries, loaded only when the
+feature is used. They ship in dist/shell/vendor/ with their own license texts:
+
+  mammoth.js 1.13 — Word(.docx) to HTML, Copyright (c) 2013 Michael Williamson,
+  BSD 2-Clause License (shell/vendor/LICENSE-mammoth.txt).
+
+  jsdiff (diff) 9.0 — line diff, Copyright (c) 2009-2015 Kevin Decker,
+  BSD 3-Clause License (shell/vendor/LICENSE-jsdiff.txt).
+
+  diff2html 3.5 — diff rendering, Copyright 2014-2016 Rodrigo Fernandes,
+  MIT License (shell/vendor/LICENSE-diff2html.txt).

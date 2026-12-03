@@ -15,6 +15,10 @@ const PENDING_TEXT = '편집기를 불러오는 중입니다…'
 const SIMPLE_KEY = 'hwp-web:simple-chrome'
 const SIGNATURE_KEY = 'hwp-web:signature'
 const PHRASES_KEY = 'hwp-web:phrases'
+const STAMPS_KEY = 'hwp-web:stamps'
+const STAMP_NAME_KEY = 'hwp-web:stamp-name'
+const STAMP_SIZE_KEY = 'hwp-web:stamp-size'
+const DIFF_SPACE_KEY = 'hwp-web:diff-ignore-space'
 /** S&R Lab 브랜드 — 로고는 build가 shell/brand/로 함께 내보낸다. */
 const BRAND = {
   name: 'S&R Lab 문서실',
@@ -507,6 +511,7 @@ function buildBar(api) {
       button.disabled = !enabled
     }
     menuButton.disabled = false
+    ensureDocxAccept()
     const label = documentName()
     if (barDocLabel && barDocLabel.textContent !== label) barDocLabel.textContent = label
     bar.classList.toggle('is-dirty', isDirty())
@@ -549,12 +554,15 @@ function openMenuSheet() {
 
   content.append(
     item('새 문서', '빈 문서·연구실 서식', () => openTemplateSheet()),
-    item('열기 (내 기기)', 'HWP·HWPX·HML', () => runCommand('file:open')),
+    item('열기 (내 기기)', 'HWP·HWPX·HML·Word(.docx)', () => runCommand('file:open')),
+    item('Word 문서 보기', '.docx 를 HWPX로 가져오기', () => pickDocxFile(), 'docx'),
     item('드라이브에서 열기', drive.currentUser() ? '문서함' : '로그인 필요', () =>
       openDriveSheet({ mode: 'open' }), 'drive-open'),
     el('div', { class: 'hwp-menu__sep' }),
     item('손서명 넣기', '그려서 서명', () => openSignatureSheet(), 'signature'),
+    item('도장·직인 넣기', '한 번 등록해 원탭', () => openStampSheet(), 'stamp'),
     item('자주 쓰는 문구 넣기', '소속·직위·성명', () => openPhraseSheet(), 'phrases'),
+    item('버전 비교 (Diff)', '두 문서의 글자 차이', () => openDiffSheet(), 'diff'),
     el('div', { class: 'hwp-menu__sep' }),
     item('저장 (내 기기)', '다운로드', () => runCommand('file:save')),
     item('HWP 저장', '.hwp 내려받기', () => runCommand('file:save-as-hwp')),
@@ -2018,6 +2026,7 @@ function openSignatureSheet() {
   const content = el(
     'div',
     { class: 'hwp-stack' },
+    signTabs('sign'),
     el('p', { class: 'hwp-note', text: '손가락이나 마우스로 서명하세요. 넣은 뒤에도 서명은 이 기기에 저장되어 다음에 원탭으로 쓸 수 있습니다.' }),
     previewBox,
     el('div', { class: 'hwp-sign__pad' }, canvas),
@@ -2036,7 +2045,7 @@ function openSignatureSheet() {
     ),
   )
 
-  openSheet({ title: '손서명 넣기', content, wide: true })
+  openSheet({ title: '서명·도장 넣기', content, wide: true })
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2176,6 +2185,991 @@ function openPhraseSheet() {
 }
 
 // ─────────────────────────────────────────────────────────────
+// 서명·도장 탭
+// ─────────────────────────────────────────────────────────────
+
+function signTabs(active) {
+  const tab = (key, label) =>
+    el('button', {
+      type: 'button',
+      class: `hwp-tabs__tab${active === key ? ' is-active' : ''}`,
+      role: 'tab',
+      'aria-selected': active === key ? 'true' : 'false',
+      text: label,
+      onclick: () => {
+        if (active === key) return
+        if (key === 'sign') openSignatureSheet()
+        else openStampSheet()
+      },
+    })
+  return el('div', { class: 'hwp-tabs', role: 'tablist' }, tab('sign', '손서명'), tab('stamp', '도장·직인'))
+}
+
+// ─────────────────────────────────────────────────────────────
+// 도장·직인
+// ─────────────────────────────────────────────────────────────
+
+const SEAL_COLORS = { red: '#C1272D', blue: '#1F3C88', black: '#1B1B1B' }
+/** 서명과 같은 통로(그림 삽입)로 들어간다. 크기는 mm 로 받아 HWPUNIT 으로 바꾼다. */
+const STAMP_SIZES = [15, 18, 20, 25, 30]
+
+function readStamps() {
+  try {
+    const raw = localStorage.getItem(STAMPS_KEY)
+    if (!raw) return []
+    const list = JSON.parse(raw)
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((item) => item && typeof item.dataUrl === 'string' && item.dataUrl.startsWith('data:image/'))
+      .map((item) => ({
+        id: String(item.id || item.at || Math.random().toString(36).slice(2)),
+        label: String(item.label || '도장'),
+        dataUrl: item.dataUrl,
+        at: Number(item.at) || 0,
+      }))
+      .slice(0, 12)
+  } catch {
+    return []
+  }
+}
+
+function saveStamps(list) {
+  try {
+    localStorage.setItem(STAMPS_KEY, JSON.stringify(list))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function addStamp({ label, dataUrl }) {
+  const list = readStamps().filter((item) => item.dataUrl !== dataUrl)
+  list.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, label, dataUrl, at: Date.now() })
+  return saveStamps(list.slice(0, 12))
+}
+
+function stampSize() {
+  let value = 20
+  try {
+    const saved = Number(localStorage.getItem(STAMP_SIZE_KEY))
+    if (STAMP_SIZES.includes(saved)) value = saved
+  } catch {
+    /* ignore */
+  }
+  return value
+}
+
+function rememberStampSize(value) {
+  try {
+    localStorage.setItem(STAMP_SIZE_KEY, String(value))
+  } catch {
+    /* ignore */
+  }
+}
+
+function sealFont(size) {
+  return `700 ${size}px "Noto Serif KR", "Nanum Myeongjo", "NanumMyeongjo", Batang, 바탕, "AppleMyungjo", serif`
+}
+
+/** 글자가 칸을 넘지 않게 줄여 그린다. */
+function drawFittedText(ctx, text, x, y, maxWidth, fontSize) {
+  let size = fontSize
+  ctx.save()
+  ctx.font = sealFont(size)
+  while (size > 7 && ctx.measureText(text).width > maxWidth) {
+    size -= 2
+    ctx.font = sealFont(size)
+  }
+  ctx.fillText(text, x, y)
+  ctx.restore()
+}
+
+/**
+ * 이름·소속으로 도장을 그린다 — 투명 배경 600×600 PNG.
+ * 원형은 이름을 세로로 세우고, 사각형은 전서처럼 오른쪽 위부터 아래로 채운다.
+ */
+function drawSeal(canvas, { name = '', org = '', shape = 'circle', color = SEAL_COLORS.red } = {}) {
+  const ctx = canvas.getContext('2d')
+  const size = canvas.width
+  ctx.clearRect(0, 0, size, size)
+  const chars = Array.from(String(name).replace(/\s+/g, ''))
+  const orgText = String(org || '').trim()
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.strokeStyle = color
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+
+  if (shape === 'square') {
+    const pad = size * 0.045
+    const side = size - pad * 2
+    ctx.lineWidth = Math.max(10, size * 0.032)
+    ctx.beginPath()
+    ctx.rect(pad, pad, side, side)
+    ctx.stroke()
+    ctx.lineWidth = Math.max(4, size * 0.008)
+    const inset = size * 0.055
+    ctx.beginPath()
+    ctx.rect(pad + inset, pad + inset, side - inset * 2, side - inset * 2)
+    ctx.stroke()
+
+    const innerPad = pad + inset + size * 0.035
+    const inner = side - (inset + size * 0.035) * 2
+    const columns = chars.length > 4 ? 3 : Math.max(1, Math.min(2, chars.length))
+    const rows = Math.max(1, Math.ceil(chars.length / columns))
+    const cellW = inner / columns
+    const cellH = (inner * (orgText ? 0.82 : 1)) / rows
+    const fontSize = Math.min(cellW * 0.86, cellH * 0.84)
+    ctx.font = sealFont(fontSize)
+    chars.forEach((char, index) => {
+      const column = Math.floor(index / rows)
+      const row = index % rows
+      ctx.fillText(char, innerPad + inner - cellW * (column + 0.5), innerPad + cellH * (row + 0.5))
+    })
+    if (orgText) {
+      drawFittedText(ctx, orgText, size / 2, innerPad + inner - size * 0.005, inner * 0.94, size * 0.052)
+    }
+  } else {
+    const radius = size / 2 - size * 0.05
+    ctx.lineWidth = Math.max(10, size * 0.036)
+    ctx.beginPath()
+    ctx.arc(size / 2, size / 2, radius, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.lineWidth = Math.max(4, size * 0.008)
+    ctx.beginPath()
+    ctx.arc(size / 2, size / 2, radius - size * 0.056, 0, Math.PI * 2)
+    ctx.stroke()
+
+    const innerR = radius - size * 0.105
+    const orgSize = size * 0.048
+    const orgBlock = orgText ? orgSize * 2.1 : 0
+    const room = innerR * 2 * 0.78
+    const step = Math.min((room - orgBlock) / Math.max(1, chars.length), innerR * 0.8)
+    const fontSize = step * 0.8
+    ctx.font = sealFont(fontSize)
+    const total = step * chars.length
+    const top = size / 2 - (total + orgBlock) / 2
+    chars.forEach((char, index) => ctx.fillText(char, size / 2, top + step * (index + 0.5)))
+    if (orgText) {
+      drawFittedText(ctx, orgText, size / 2, top + total + orgBlock * 0.52, innerR * 1.62, orgSize)
+    }
+  }
+  ctx.restore()
+}
+
+/** 이미지에서 흰 바탕을 지우고 여백을 잘라 낸다 — 종이 사진도 도장처럼 찍히게. */
+function cleanStampImage(image) {
+  const canvas = document.createElement('canvas')
+  canvas.width = image.naturalWidth
+  canvas.height = image.naturalHeight
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(image, 0, 0)
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  for (let i = 0; i < data.data.length; i += 4) {
+    const r = data.data[i]
+    const g = data.data[i + 1]
+    const b = data.data[i + 2]
+    if (r > 232 && g > 232 && b > 232) data.data[i + 3] = 0
+  }
+  ctx.putImageData(data, 0, 0)
+  return cropCanvas(canvas) || canvas.toDataURL('image/png')
+}
+
+function fileToStampDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const image = new Image()
+      image.onload = () => {
+        try {
+          resolve(cleanStampImage(image))
+        } catch (error) {
+          reject(error)
+        }
+      }
+      image.onerror = () => reject(new Error('이미지를 읽지 못했습니다.'))
+      image.src = String(reader.result)
+    }
+    reader.onerror = () => reject(new Error('이미지를 읽지 못했습니다.'))
+    reader.readAsDataURL(file)
+  })
+}
+
+async function insertStamp(dataUrl, widthMm = stampSize()) {
+  const api = host()
+  if (!api || !api.insertImageAtCaret) {
+    say('편집기를 불러오는 중입니다. 잠시 뒤 다시 해 보세요.')
+    return false
+  }
+  try {
+    const size = await imageSize(dataUrl)
+    const widthHu = Math.round((widthMm / 25.4) * 7200)
+    const result = api.insertImageAtCaret(dataUrlToBytes(dataUrl), {
+      extension: 'png',
+      naturalWidth: size.width,
+      naturalHeight: size.height,
+      widthHu,
+      name: 'stamp.png',
+    })
+    if (!result || result.ok === false) {
+      say((result && result.message) || '도장을 찍지 못했습니다.')
+      return false
+    }
+    closeSheet()
+    say(`도장을 커서 자리에 찍었습니다 (${widthMm}mm).`)
+    return true
+  } catch (error) {
+    say(error.message || '도장을 찍지 못했습니다.')
+    return false
+  }
+}
+
+function openStampSheet() {
+  let stamps = readStamps()
+  const grid = el('div', { class: 'hwp-stamp__grid' })
+  const empty = el('p', { class: 'hwp-note', text: '아직 저장한 도장이 없습니다. 아래에서 만들거나 이미지를 등록해 두면 다음부터 원탭으로 찍습니다.' })
+  const status = el('div', { class: 'hwp-row hwp-row--muted' })
+
+  const sizeSelect = el(
+    'select',
+    { class: 'hwp-input hwp-stamp__select', 'aria-label': '도장 크기' },
+    ...STAMP_SIZES.map((mm) => el('option', { value: String(mm), text: `${mm}mm`, selected: mm === stampSize() })),
+  )
+  sizeSelect.addEventListener('change', () => rememberStampSize(Number(sizeSelect.value)))
+
+  const renderGrid = () => {
+    grid.replaceChildren()
+    empty.hidden = stamps.length > 0
+    for (const stamp of stamps) {
+      grid.append(
+        el(
+          'div',
+          { class: 'hwp-stamp__item', dataset: { stamp: stamp.id } },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'hwp-stamp__thumb',
+              title: `${stamp.label} — 찍기`,
+              onclick: () => void insertStamp(stamp.dataUrl, Number(sizeSelect.value)),
+            },
+            el('img', { src: stamp.dataUrl, alt: stamp.label }),
+          ),
+          el(
+            'div',
+            { class: 'hwp-stamp__itemfoot' },
+            el('span', { class: 'hwp-stamp__label', text: stamp.label }),
+            el('button', {
+              type: 'button',
+              class: 'hwp-link',
+              text: '지우기',
+              onclick: () => {
+                stamps = stamps.filter((item) => item.id !== stamp.id)
+                saveStamps(stamps)
+                renderGrid()
+                say(`‘${stamp.label}’ 도장을 지웠습니다.`)
+              },
+            }),
+          ),
+        ),
+      )
+    }
+  }
+
+  // ── 새로 만들기 ──
+  const nameInput = el('input', {
+    type: 'text',
+    class: 'hwp-input',
+    placeholder: '예: 권찬영',
+    'aria-label': '도장에 새길 이름',
+    value: (() => {
+      try {
+        return localStorage.getItem(STAMP_NAME_KEY) || ''
+      } catch {
+        return ''
+      }
+    })(),
+  })
+  nameInput.addEventListener('change', () => {
+    try {
+      localStorage.setItem(STAMP_NAME_KEY, nameInput.value.trim())
+    } catch {
+      /* ignore */
+    }
+  })
+  const orgInput = el('input', { type: 'text', class: 'hwp-input', placeholder: '예: 동의의료원 (선택)', 'aria-label': '소속·직함' })
+  const shapeSelect = el(
+    'select',
+    { class: 'hwp-input hwp-stamp__select', 'aria-label': '도장 모양' },
+    el('option', { value: 'circle', text: '원형' }),
+    el('option', { value: 'square', text: '사각' }),
+  )
+  const colorSelect = el(
+    'select',
+    { class: 'hwp-input hwp-stamp__select', 'aria-label': '도장 색' },
+    el('option', { value: 'red', text: '빨강' }),
+    el('option', { value: 'blue', text: '파랑' }),
+    el('option', { value: 'black', text: '검정' }),
+  )
+  const preview = el('canvas', { class: 'hwp-stamp__preview', width: 600, height: 600, 'aria-label': '도장 미리보기' })
+  const redraw = () => {
+    drawSeal(preview, {
+      name: nameInput.value.trim(),
+      org: orgInput.value.trim(),
+      shape: shapeSelect.value,
+      color: SEAL_COLORS[colorSelect.value] || SEAL_COLORS.red,
+    })
+  }
+  nameInput.addEventListener('input', redraw)
+  orgInput.addEventListener('input', redraw)
+  shapeSelect.addEventListener('change', redraw)
+  colorSelect.addEventListener('change', redraw)
+  redraw()
+
+  const generated = () => {
+    if (!nameInput.value.trim()) {
+      say('도장에 새길 이름을 입력해 주세요.')
+      nameInput.focus()
+      return ''
+    }
+    redraw()
+    return preview.toDataURL('image/png')
+  }
+
+  // ── 이미지 등록 ──
+  const imageInput = el('input', {
+    id: 'hwp-stamp-input',
+    type: 'file',
+    accept: 'image/png,image/jpeg,image/webp',
+    hidden: true,
+  })
+  imageInput.addEventListener('change', () => {
+    const file = imageInput.files && imageInput.files[0]
+    imageInput.value = ''
+    if (!file) return
+    void (async () => {
+      try {
+        const dataUrl = await fileToStampDataUrl(file)
+        const label = file.name.replace(/\.[^.]+$/, '') || '도장'
+        if (!addStamp({ label, dataUrl })) throw new Error('이 기기 저장 공간이 부족해 도장을 저장하지 못했습니다.')
+        stamps = readStamps()
+        renderGrid()
+        say(`‘${label}’ 도장 이미지를 저장했습니다. 그림을 눌러 바로 찍을 수 있습니다.`, 6000)
+      } catch (error) {
+        say(error.message || '도장 이미지를 저장하지 못했습니다.', 6000)
+      }
+    })()
+  })
+
+  const content = el(
+    'div',
+    { class: 'hwp-stack' },
+    signTabs('stamp'),
+    el('p', {
+      class: 'hwp-note',
+      text: '한 번 등록해 둔 도장은 커서 자리에 원탭으로 찍습니다. 그림은 이 기기 브라우저에만 저장되고 어디로도 보내지 않습니다.',
+    }),
+    el('label', { class: 'hwp-field' }, el('span', { class: 'hwp-field__label', text: '찍을 크기' }), sizeSelect),
+    grid,
+    empty,
+    el('div', { class: 'hwp-menu__sep' }),
+    el('div', { class: 'hwp-stamp__make' },
+      el('div', { class: 'hwp-stamp__form' },
+        el('label', { class: 'hwp-field' }, el('span', { class: 'hwp-field__label', text: '이름 (한자를 직접 넣어도 됩니다)' }), nameInput),
+        el('label', { class: 'hwp-field' }, el('span', { class: 'hwp-field__label', text: '소속·직함' }), orgInput),
+        el('div', { class: 'hwp-row' },
+          el('label', { class: 'hwp-field hwp-stamp__half' }, el('span', { class: 'hwp-field__label', text: '모양' }), shapeSelect),
+          el('label', { class: 'hwp-field hwp-stamp__half' }, el('span', { class: 'hwp-field__label', text: '색' }), colorSelect),
+        ),
+        el('div', { class: 'hwp-row' },
+          sheetButton('이 도장 저장', () => {
+            const dataUrl = generated()
+            if (!dataUrl) return
+            const label = nameInput.value.trim()
+            if (!addStamp({ label, dataUrl })) {
+              say('이 기기 저장 공간이 부족해 도장을 저장하지 못했습니다.', 6000)
+              return
+            }
+            stamps = readStamps()
+            renderGrid()
+            say(`‘${label}’ 도장을 저장했습니다.`, 5000)
+          }),
+          sheetButton('문서에 찍기', () => {
+            const dataUrl = generated()
+            if (dataUrl) void insertStamp(dataUrl, Number(sizeSelect.value))
+          }, 'primary'),
+        ),
+      ),
+      el('div', { class: 'hwp-stamp__previewbox' }, preview),
+    ),
+    el('div', { class: 'hwp-row' },
+      sheetButton('도장 이미지 등록 (PNG·JPG)', () => imageInput.click()),
+      imageInput,
+    ),
+    status,
+  )
+
+  renderGrid()
+  openSheet({ title: '서명·도장 넣기', content, wide: true })
+}
+
+// ─────────────────────────────────────────────────────────────
+// Word(.docx) 문서 보기 · HWPX로 가져오기
+// ─────────────────────────────────────────────────────────────
+
+const DOCX_PATTERN = /\.docx$/i
+
+const scriptLoads = new Map()
+
+/** 예전 방식(클래식 스크립트)으로 붙인다 — 배포본 라이브러리가 window에 스스로를 단다. */
+function loadClassicScript(path) {
+  const url = new URL(path, import.meta.url).href
+  if (scriptLoads.has(url)) return scriptLoads.get(url)
+  const promise = new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = url
+    script.async = true
+    script.onload = () => resolve(true)
+    script.onerror = () => reject(new Error(`${path} 를 불러오지 못했습니다.`))
+    document.head.append(script)
+  })
+  scriptLoads.set(url, promise)
+  promise.catch(() => scriptLoads.delete(url))
+  return promise
+}
+
+async function mammothLib() {
+  if (window.mammoth) return window.mammoth
+  await loadClassicScript('./vendor/mammoth.browser.min.js')
+  if (!window.mammoth) throw new Error('Word 문서 변환기를 불러오지 못했습니다.')
+  return window.mammoth
+}
+
+async function readDocx(file) {
+  const mammoth = await mammothLib()
+  const arrayBuffer = await file.arrayBuffer()
+  const [html, text] = await Promise.all([
+    mammoth.convertToHtml({ arrayBuffer }),
+    mammoth.extractRawText({ arrayBuffer }),
+  ])
+  return { html: String(html.value || ''), text: String(text.value || '') }
+}
+
+/** Word 표에 테두리를 입힌다 — mammoth 결과에는 표 테두리 정보가 없다. */
+function docxHtmlForDocument(html) {
+  try {
+    const parsed = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
+    for (const table of parsed.body.querySelectorAll('table')) {
+      table.setAttribute('border', '1')
+      table.setAttribute('cellspacing', '0')
+      table.setAttribute('style', 'border-collapse:collapse;width:100%')
+      for (const cell of table.querySelectorAll('th,td')) {
+        cell.setAttribute('style', 'border:1px solid #000000;padding:4px 6px;vertical-align:top')
+      }
+    }
+    return parsed.body.innerHTML
+  } catch {
+    return html
+  }
+}
+
+function pickDocxFile() {
+  let input = document.getElementById('hwp-docx-input')
+  if (!input) {
+    input = el('input', { id: 'hwp-docx-input', type: 'file', accept: '.docx', hidden: true })
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0]
+      input.value = ''
+      if (file) void openDocxViewer(file)
+    })
+    document.body.append(input)
+  }
+  input.click()
+}
+
+function openDocxViewer(file) {
+  const body = el('div', { class: 'hwp-docx' }, spinnerRow(`‘${file.name}’ 읽는 중…`))
+  openSheet({ title: 'Word 문서', content: body, wide: true })
+  void (async () => {
+    try {
+      const converted = await readDocx(file)
+      const page = el('div', { class: 'hwp-docx__page' })
+      page.innerHTML = converted.html.trim()
+        ? converted.html
+        : '<p class="hwp-docx__empty">문서에 표시할 내용이 없습니다.</p>'
+      body.replaceChildren(
+        el(
+          'div',
+          { class: 'hwp-docx__head hwp-row hwp-row--between' },
+          el('span', { class: 'hwp-docx__name', text: file.name }),
+          el('span', { class: 'hwp-note', text: `${drive.formatSize(file.size)} · Word 문서` }),
+        ),
+        el(
+          'div',
+          { class: 'hwp-row' },
+          sheetButton('HWPX 새 문서로 가져오기', () => void importDocxAsNewDocument(file, converted), 'primary'),
+          sheetButton('본문 복사', async () => {
+            const copied = await copyText(converted.text)
+            say(copied ? 'Word 문서의 글을 복사했습니다.' : '복사하지 못했습니다.', 5000)
+          }),
+          sheetButton('닫기', () => closeSheet()),
+        ),
+        el('div', { class: 'hwp-docx__frame' }, page),
+        el('p', {
+          class: 'hwp-note',
+          text: 'Word 문서는 이 화면에서 보기만 합니다. ‘HWPX 새 문서로 가져오기’를 누르면 제목·표·글자 서식이 HWPX 문서로 옮겨집니다.',
+        }),
+      )
+    } catch (error) {
+      body.replaceChildren(
+        el('div', { class: 'hwp-row hwp-row--error', text: error.message || 'Word 문서를 읽지 못했습니다.' }),
+        el('div', { class: 'hwp-row' }, sheetButton('닫기', () => closeSheet())),
+      )
+    }
+  })()
+}
+
+let blankTemplateBytes = null
+
+async function loadBlankTemplate() {
+  if (blankTemplateBytes) return blankTemplateBytes
+  const response = await fetch(new URL('./templates/blank.hwpx', import.meta.url).href)
+  if (!response.ok) throw new Error('새 문서 서식을 불러오지 못했습니다.')
+  blankTemplateBytes = new Uint8Array(await response.arrayBuffer())
+  return blankTemplateBytes
+}
+
+function waitUntil(predicate, timeout = 30000, interval = 150) {
+  return new Promise((resolve) => {
+    const started = Date.now()
+    const tick = () => {
+      let ok = false
+      try {
+        ok = Boolean(predicate())
+      } catch {
+        ok = false
+      }
+      if (ok) return resolve(true)
+      if (Date.now() - started > timeout) return resolve(false)
+      setTimeout(tick, interval)
+    }
+    tick()
+  })
+}
+
+async function importDocxAsNewDocument(file, converted) {
+  const api = host()
+  if (!api || !api.insertHtmlAtCaret || !api.text) {
+    say('편집기를 불러오는 중입니다. 잠시 뒤 다시 해 보세요.')
+    return
+  }
+  if (isDirty()) {
+    const ok = await askConfirm({
+      title: '새 문서로 가져오기',
+      message: '지금 문서에 저장하지 않은 변경이 있습니다. Word 문서를 새 HWPX 문서로 가져오면 지금 문서는 닫힙니다.',
+      confirmLabel: '가져오기',
+    })
+    if (!ok) return
+  }
+  const name = `${file.name.replace(/\.docx$/i, '') || 'Word 문서'}.hwpx`
+  let blank
+  try {
+    blank = await loadBlankTemplate()
+  } catch (error) {
+    say(error.message || '새 문서 서식을 불러오지 못했습니다.', 6000)
+    return
+  }
+  api.openBytes(blank, name, { skipUnsavedGuard: true })
+  const ready = await waitUntil(() => {
+    const state = api.state && api.state()
+    return state && state.fileName === name && state.pageCount > 0
+  }, 45000)
+  if (!ready) {
+    say('새 문서를 준비하지 못했습니다. 잠시 뒤 다시 해 보세요.', 6000)
+    return
+  }
+  const result = api.insertHtmlAtCaret(docxHtmlForDocument(converted.html))
+  if (!result || result.ok === false) {
+    say((result && result.message) || 'Word 문서를 문서로 옮기지 못했습니다.', 6000)
+    return
+  }
+  currentDriveFile = null
+  closeSheet()
+  say(`‘${file.name}’을(를) 새 문서로 가져왔습니다. 저장은 HWPX 저장으로 해 주세요.`, 7000)
+  setTimeout(() => {
+    if (isPhone()) runCommand('view:zoom-fit-width')
+  }, 900)
+}
+
+/** 편집기의 열기 입력·끌어다 놓기에서 .docx 를 가로채 보기 화면으로 보낸다. */
+/** 편집기의 열기 입력이 .docx 도 고를 수 있게 한다(스튜디오가 늦게 accept 를 다시 쓸 수 있다). */
+function ensureDocxAccept() {
+  const input = document.getElementById('file-input')
+  if (!input || /\.docx/i.test(input.accept)) return
+  input.accept = `${input.accept}${input.accept ? ',' : ''}.docx`
+}
+
+function installDocxInterception() {
+  ensureDocxAccept()
+  if (document.__hwpDocxWatched) return
+  document.__hwpDocxWatched = true
+  document.addEventListener(
+    'change',
+    (event) => {
+      const target = event.target
+      if (!(target instanceof HTMLInputElement) || target.id !== 'file-input') return
+      const file = target.files && target.files[0]
+      if (!file || !DOCX_PATTERN.test(file.name)) return
+      event.stopPropagation()
+      target.value = ''
+      void openDocxViewer(file)
+    },
+    true,
+  )
+  document.addEventListener(
+    'drop',
+    (event) => {
+      const files = event.dataTransfer && event.dataTransfer.files
+      if (!files || files.length === 0) return
+      const docx = Array.from(files).find((item) => DOCX_PATTERN.test(item.name))
+      if (!docx) return
+      event.preventDefault()
+      event.stopPropagation()
+      void openDocxViewer(docx)
+    },
+    true,
+  )
+}
+
+// ─────────────────────────────────────────────────────────────
+// 문서 버전 비교 (Diff)
+// ─────────────────────────────────────────────────────────────
+
+/** 시트를 닫았다 열어도 고른 문서가 남도록 바깥에 둔다. */
+const diffSources = { left: null, right: null }
+
+function diffIgnoresSpace() {
+  try {
+    const saved = localStorage.getItem(DIFF_SPACE_KEY)
+    if (saved === '0') return false
+  } catch {
+    /* ignore */
+  }
+  return true
+}
+
+async function loadDiffLibs() {
+  await loadClassicScript('./vendor/diff.min.js')
+  await loadClassicScript('./vendor/diff2html.min.js')
+  const cssHref = new URL('./vendor/diff2html.min.css', import.meta.url).href
+  if (!document.querySelector(`link[href="${cssHref}"]`)) {
+    document.head.append(el('link', { rel: 'stylesheet', href: cssHref, dataset: { hwpDiffCss: '1' } }))
+  }
+  if (!window.Diff || !window.Diff2Html) throw new Error('비교 도구를 불러오지 못했습니다.')
+  return { Diff: window.Diff, Diff2Html: window.Diff2Html }
+}
+
+/** 비교용 글자 — 줄 단위로 다듬는다(창 줄바꿈 통일, 필요하면 공백·빈 줄 무시). */
+function normalizeDiffText(text, ignoreWhitespace) {
+  const value = String(text || '').replace(/\r\n?/g, '\n').replace(/\u000b/g, '\n')
+  let lines = value.split('\n').map((line) => (ignoreWhitespace ? line.trim() : line.replace(/[ \t]+$/, '')))
+  if (ignoreWhitespace) lines = lines.filter((line) => line.length > 0)
+  while (lines.length && lines[lines.length - 1] === '') lines.pop()
+  return lines.join('\n')
+}
+
+async function textOfDiffSource(source) {
+  if (!source) throw new Error('문서를 골라 주세요.')
+  if (source.kind === 'current') {
+    const api = host()
+    if (!api || !api.text) throw new Error('편집기를 불러오는 중입니다.')
+    const text = api.text()
+    if (!text) throw new Error('지금 문서에서 글자를 찾지 못했습니다.')
+    return text
+  }
+  if (DOCX_PATTERN.test(source.name)) {
+    const mammoth = await mammothLib()
+    const arrayBuffer = source.bytes.buffer.slice(source.bytes.byteOffset, source.bytes.byteOffset + source.bytes.byteLength)
+    const result = await mammoth.extractRawText({ arrayBuffer })
+    return String(result.value || '')
+  }
+  const api = host()
+  if (!api || !api.textOf) throw new Error('편집기를 불러오는 중입니다.')
+  return api.textOf(source.bytes, source.name)
+}
+
+function pickLocalDocumentModal() {
+  return new Promise((resolve) => {
+    const input = el('input', { type: 'file', accept: '.hwp,.hwpx,.hml,.docx', hidden: true })
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0]
+      input.remove()
+      resolve(file || null)
+    })
+    document.body.append(input)
+    input.click()
+  })
+}
+
+/** 드라이브 문서 고르기 — 시트 위에 얹는 작은 목록. */
+function openDrivePicker({ onPick }) {
+  const state = { folderId: '', trail: [], busy: false }
+  const crumbs = el('div', { class: 'hwp-row hwp-row--muted hwp-diff__crumbs' })
+  const body = el('div', { class: 'hwp-drive-pick' })
+  const filter = el('input', {
+    type: 'search',
+    class: 'hwp-input',
+    placeholder: '이름으로 거르기',
+    autocomplete: 'off',
+  })
+
+  const render = (result) => {
+    crumbs.replaceChildren()
+    if (state.trail.length > 1) {
+      crumbs.append(
+        sheetButton('← 위로', () => {
+          state.folderId = state.trail[state.trail.length - 2].id
+          void load()
+        }, 'plain'),
+        el('span', { text: state.trail.map((item) => item.name).join(' › ') }),
+      )
+    } else {
+      crumbs.append(el('span', { text: '문서함' }))
+    }
+    const query = filter.value.trim().toLowerCase()
+    const folders = (result.folders || []).filter((folder) => !query || folder.name.toLowerCase().includes(query))
+    const files = (result.files || []).filter((file) => !query || file.name.toLowerCase().includes(query))
+    const rows = []
+    for (const folder of folders) {
+      rows.push(
+        el('button', {
+          type: 'button',
+          class: 'hwp-drive-pick__row',
+          onclick: () => {
+            state.folderId = folder.id
+            filter.value = ''
+            void load()
+          },
+        },
+          el('span', { class: 'hwp-drive-pick__icon', text: folder.kind === 'personal' ? '🔒' : '📁' }),
+          el('span', { class: 'hwp-drive-pick__name', text: folder.name }),
+        ),
+      )
+    }
+    for (const file of files) {
+      rows.push(
+        el('button', {
+          type: 'button',
+          class: 'hwp-drive-pick__row',
+          dataset: { file: file.name },
+          onclick: () => void choose(file),
+        },
+          el('span', { class: 'hwp-drive-pick__icon', text: /\.hwpx$/i.test(file.name) ? '📄' : '📝' }),
+          el('span', { class: 'hwp-drive-pick__name', text: file.name }),
+          el('span', { class: 'hwp-drive-pick__meta', text: `${drive.formatSize(file.size)} · ${drive.formatTime(file.modifiedTime)}` }),
+        ),
+      )
+    }
+    body.replaceChildren(
+      ...(rows.length ? rows : [el('div', { class: 'hwp-empty', text: '이 폴더에 문서가 없습니다.' })]),
+    )
+  }
+
+  const load = async () => {
+    if (state.busy) return
+    state.busy = true
+    body.replaceChildren(spinnerRow('문서함을 불러오는 중…'))
+    try {
+      const result = await drive.list(state.folderId)
+      state.result = result
+      state.trail = result.path || []
+      state.busy = false
+      render(result)
+    } catch (error) {
+      state.busy = false
+      body.replaceChildren(el('div', { class: 'hwp-row hwp-row--error', text: error.message || '문서함을 불러오지 못했습니다.' }))
+    }
+  }
+
+  const choose = async (file) => {
+    body.replaceChildren(spinnerRow(`‘${file.name}’ 읽는 중…`))
+    try {
+      const { bytes } = await drive.readFile(file.id)
+      closeModal()
+      onPick({ name: file.name, bytes })
+    } catch (error) {
+      body.replaceChildren(el('div', { class: 'hwp-row hwp-row--error', text: error.message || '파일을 읽지 못했습니다.' }))
+    }
+  }
+
+  filter.addEventListener('input', () => {
+    if (state.result) render(state.result)
+  })
+
+  openModal({
+    title: '드라이브에서 고르기',
+    content: el('div', { class: 'hwp-stack' }, crumbs, filter, body),
+  })
+  void load()
+}
+
+function openDiffSheet() {
+  const result = el('div', { class: 'hwp-diff__result', hidden: true })
+  const status = el('div', { class: 'hwp-diff__status hwp-row hwp-row--muted' })
+  const runButton = sheetButton('비교하기', () => void run(), 'primary')
+
+  const sourceName = (side) => {
+    const node = el('span', { class: 'hwp-diff__name' })
+    node.dataset.side = side
+    return node
+  }
+  const names = { left: sourceName('left'), right: sourceName('right') }
+
+  const paint = () => {
+    for (const side of ['left', 'right']) {
+      const source = diffSources[side]
+      names[side].textContent = source ? source.name : '문서를 골라 주세요'
+      names[side].classList.toggle('is-empty', !source)
+    }
+  }
+
+  const pickFile = async (side) => {
+    const file = await pickLocalDocumentModal()
+    if (!file) return
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    diffSources[side] = { kind: 'file', name: file.name, bytes }
+    paint()
+    status.textContent = ''
+  }
+
+  const useCurrent = (side) => {
+    const state = host() && host().state()
+    if (!state || !state.fileName) {
+      say('먼저 문서를 열어 주세요.')
+      return
+    }
+    diffSources[side] = { kind: 'current', name: `${state.fileName} (지금 문서)` }
+    paint()
+    status.textContent = ''
+  }
+
+  const useDrive = (side) => {
+    if (!drive.currentUser()) {
+      say('드라이브 로그인이 필요합니다. ☰ → 드라이브 계정에서 로그인해 주세요.', 6000)
+      return
+    }
+    openDrivePicker({
+      onPick: ({ name, bytes }) => {
+        diffSources[side] = { kind: 'drive', name, bytes }
+        paint()
+        status.textContent = ''
+      },
+    })
+  }
+
+  const rowFor = (side, title, hint) =>
+    el(
+      'div',
+      { class: 'hwp-diff__row' },
+      el('div', { class: 'hwp-diff__label' }, el('strong', { text: title }), el('span', { class: 'hwp-diff__hint', text: hint })),
+      el(
+        'div',
+        { class: 'hwp-diff__pick' },
+        names[side],
+        el(
+          'div',
+          { class: 'hwp-row' },
+          sheetButton('현재 문서', () => useCurrent(side), 'plain'),
+          sheetButton('내 기기', () => void pickFile(side), 'plain'),
+          sheetButton('드라이브', () => useDrive(side), 'plain'),
+        ),
+      ),
+    )
+
+  const spaceCheck = el('input', { type: 'checkbox', class: 'hwp-check__input', checked: diffIgnoresSpace() })
+  spaceCheck.addEventListener('change', () => {
+    try {
+      localStorage.setItem(DIFF_SPACE_KEY, spaceCheck.checked ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  })
+
+  const run = async () => {
+    const left = diffSources.left
+    const right = diffSources.right
+    if (!left || !right) {
+      status.textContent = '비교할 두 문서를 골라 주세요.'
+      return
+    }
+    runButton.disabled = true
+    result.hidden = true
+    status.textContent = '두 문서의 글자를 뽑는 중…'
+    try {
+      const { Diff, Diff2Html } = await loadDiffLibs()
+      const [leftText, rightText] = await Promise.all([textOfDiffSource(left), textOfDiffSource(right)])
+      const before = normalizeDiffText(leftText, spaceCheck.checked)
+      const after = normalizeDiffText(rightText, spaceCheck.checked)
+      const stats = { added: 0, removed: 0 }
+      for (const part of Diff.diffLines(before, after)) {
+        if (part.added) stats.added += part.count || 0
+        else if (part.removed) stats.removed += part.count || 0
+      }
+      const label = (source) => source.name.replace(/ \(지금 문서\)$/, '')
+      if (before === after) {
+        result.hidden = false
+        result.replaceChildren(el('div', { class: 'hwp-diff__same', text: '두 문서의 글자가 같습니다.' }))
+        status.textContent = '차이 0줄'
+        return
+      }
+      const patch = Diff.createTwoFilesPatch(label(left), label(right), before, after, '', '', { context: 4 })
+      const rendered = el('div', {
+        class: 'hwp-diff__view',
+        html: Diff2Html.html(patch, { drawFileList: false, matching: 'lines', outputFormat: 'line-by-line' }),
+      })
+      result.hidden = false
+      result.replaceChildren(
+        el(
+          'div',
+          { class: 'hwp-diff__files' },
+          el('span', { class: 'hwp-diff__file', text: label(left) }),
+          el('span', { class: 'hwp-diff__arrow', text: '→' }),
+          el('span', { class: 'hwp-diff__file', text: label(right) }),
+        ),
+        rendered,
+      )
+      status.textContent = `추가 ${stats.added}줄 · 삭제 ${stats.removed}줄`
+    } catch (error) {
+      status.textContent = error.message || '비교하지 못했습니다.'
+    } finally {
+      runButton.disabled = false
+    }
+  }
+
+  const content = el(
+    'div',
+    { class: 'hwp-diff' },
+    el('p', {
+      class: 'hwp-note',
+      text: '두 문서(HWP·HWPX·Word)의 글자를 줄 단위로 견줍니다. 빨간 줄은 이전 문서에만, 초록 줄은 이후 문서에만 있는 글입니다. 서식·그림은 견주지 않습니다.',
+    }),
+    rowFor('left', '이전', '고치기 전'),
+    rowFor('right', '이후', '고친 뒤'),
+    el(
+      'div',
+      { class: 'hwp-row hwp-row--between' },
+      el('label', { class: 'hwp-check' }, spaceCheck, el('span', { class: 'hwp-check__text', text: '공백·빈 줄 무시' })),
+      runButton,
+    ),
+    status,
+    result,
+  )
+
+  paint()
+  openSheet({ title: '버전 비교 (Diff)', content, wide: true })
+}
+
+// ─────────────────────────────────────────────────────────────
 // 좁은 화면: 편집기 크롬 접기 + 두 손가락 배율
 // ─────────────────────────────────────────────────────────────
 
@@ -2301,6 +3295,7 @@ function mount() {
   document.documentElement.classList.add('hwp-web-shell')
   setSimple(simpleChromeEnabled())
   installPinchZoom()
+  installDocxInterception()
   window.addEventListener('resize', () => {
     if (!isCompactViewport()) document.documentElement.classList.remove('hwp-simple')
   })
