@@ -1,0 +1,27 @@
+{
+  "name": "hwp-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "HWP/HWPX web editor — a browser-only static build of the IeumOffice HWP editor (rhwp studio)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:force": "node scripts/build.mjs --force",
+    "serve": "node scripts/serve.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "@rhwp/core": "file:./vendor/rhwp-core",
+    "canvaskit-wasm": "^0.42.0",
+    "pixelmatch": "^7.1.0",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2",
+    "vite": "^7.3.1"
+  }
+}
