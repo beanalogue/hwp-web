@@ -17,6 +17,9 @@
     "@noble/hashes": "^2.4.0",
     "@rhwp/core": "file:./vendor/rhwp-core",
     "canvaskit-wasm": "^0.42.0",
+    "diff": "^9.0.0",
+    "diff2html": "^3.5.0",
+    "mammoth": "^1.13.0",
     "pixelmatch": "^7.1.0",
     "pngjs": "^7.0.0"
   },

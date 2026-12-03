@@ -11,6 +11,7 @@ GitHub Pages에서 그대로 돌고, 태블릿·휴대폰 브라우저에서 바
 - 배포 주소: **https://beanalogue.github.io/hwp-web/**
 - 문서함(3단계): 연구실 드라이브의 `S&R_HWP_공유문서함` — **공용폴더 / 계정별 개인 폴더**로 나뉘고,
   로그인 뒤 목록·검색·최근 문서·열기·덮어쓰기 저장, 폴더 만들기·이름 바꾸기·휴지통, 손서명·자주 쓰는 문구
+- 문서 도구(4~6단계): **Word(.docx) 보기·HWPX로 가져오기**, **버전 비교(Diff)**, **도장·직인 원탭 찍기**
 - 이 저장소의 `main` 브랜치는 소스, `gh-pages` 브랜치는 빌드 결과(배포본)입니다.
 
 ## 무엇을 가져왔나
@@ -45,6 +46,9 @@ Electron 전용 기능(파일 열기/저장 다이얼로그, IPC, 로컬 폰트 
 | 정리 | 새 폴더 만들기, 폴더·문서 이름 바꾸기, 휴지통으로 옮기기(드라이브에서 30일 복구 가능) |
 | 공용 기기 | 로그인 화면의 **로그인 유지(30일)** 를 끄면 탭을 닫을 때 자동 로그아웃(`sessionStorage`)이고, 서버 토큰도 **1일**로 짧아진다 |
 | 손서명 | 캔버스에 손가락·마우스로 그려 커서 자리에 그림으로 삽입(글자처럼 취급). 마지막 서명은 기기에 저장해 원탭 재사용 |
+| 도장·직인 | 이름(한자 포함)·소속·모양(원형/사각)·색으로 **투명 배경 도장 PNG를 즉시 생성**, 또는 가진 PNG·JPG를 등록(흰 바탕은 투명으로). 15~30mm 크기로 골라 커서 자리에 원탭 삽입. 도장은 이 기기 브라우저에만 저장 |
+| Word 문서 | `열기`·끌어다 놓기에서 **.docx** 도 열린다. 브라우저 안에서 변환해 문서처럼 보여 주고, `HWPX 새 문서로 가져오기` 로 제목·표·글자 서식을 HWPX 문서로 옮긴다(본문 복사도 가능) |
+| 버전 비교 | 시트에서 `현재 문서 / 내 기기 파일 / 드라이브 문서` 중 둘을 골라 **줄 단위 글자 차이**를 빨강(삭제)·초록(추가)으로 본다. HWP·HWPX·Word 모두 글자를 뽑아 비교하며, 공백·빈 줄 무시를 켜고 끌 수 있다. 서식·그림은 견주지 않는다 |
 | 자주 쓰는 문구 | 소속·직위·성명 같은 프리셋을 편집·저장하고 커서 자리에 원탭 삽입 |
 | PDF | `PDF로 저장` — 페이지를 인쇄용으로 조판한 뒤 브라우저 인쇄 창에서 'PDF로 저장' |
 
@@ -57,6 +61,7 @@ Electron 전용 기능(파일 열기/저장 다이얼로그, IPC, 로컬 폰트 
 - HWP·HWPX·HML 열기(파일 선택, 끌어다 놓기), 최근 문서
 - 본문 편집: 글자·문단 서식, 표(셀 병합·크기·테두리), 그림, 각주/미주, 머리말/꼬리말, 다단, 개체
 - 한글(HWP) 단축키 세트, 한자로 바꾸기, 찾기/찾아 바꾸기, 문서 비교, 문서 이력
+- Word(.docx) 보기와 HWPX 가져오기, 두 문서의 글자 비교(Diff), 도장·직인 생성·등록·원탭 삽입
 - 저장: HWP / HWPX / HML, PDF로 저장(브라우저 인쇄), 인쇄, HTML·DOC 내보내기
 - 자동 저장·복구 초안, 다크 테마, PWA(홈 화면에 추가)
 - 태블릿·휴대폰 레이아웃: 휴대폰(≤640px)에서는 상단 바가 한 줄(☰·문서명·열기·드라이브·저장)로
@@ -70,6 +75,8 @@ Electron 전용 기능(파일 열기/저장 다이얼로그, IPC, 로컬 폰트 
   라이선스 폰트로 대체).
 - **파일 저장 방식**: File System Access API가 없는 브라우저(iPad Safari, Firefox)에서는
   다운로드 폴더로 저장됩니다. 저장할 때 이름을 한 번 더 확인합니다.
+- **Word(.docx)는 보기·가져오기만**: 편집은 HWPX로 가져온 뒤 편집기에서 합니다. 드라이브 문서함 목록은
+  서버(Apps Script)가 HWP·HWPX·HML만 돌려주므로, .docx는 내 기기 파일·끌어다 놓기로 엽니다.
 - AI 도우미·매크로 실행·외부 서비스 연동은 넣지 않았습니다(정적 사이트, 문서가 밖으로 나가지 않음).
 - 문서는 브라우저 안에서만 처리되고 어디로도 전송되지 않습니다.
 
@@ -111,7 +118,16 @@ node tests/autosave-resume.mjs
 
 # 관리자 패널: 계정 추가 → 비활성화 → 다시 사용 → 삭제 (라이브 백엔드, 임시 계정은 지운다)
 node tests/admin-panel.mjs
+
+# 문서 도구(4~6단계): Word 보기·가져오기, 버전 비교, 도장 — 데스크톱·휴대폰
+node tests/tools-e2e.mjs
+BASE_URL=https://beanalogue.github.io/hwp-web/ node tests/tools-e2e.mjs   # 배포본
 ```
+
+`tests/tools-e2e.mjs`는 `tests/fixtures/docx-sample.docx`(제목·표·목록이 든 시험 문서)를 써서
+`.docx` 보기 → 표가 표로 그려지는지 → HWPX 새 문서로 가져오기 → HWPX 저장본에 표가 남는지,
+같은 HWP끼리 비교(차이 없음) → HWP↔Word 비교(빨강·초록), 도장 생성·삽입 → HWPX 저장본의
+`BinData/`에 그림이 들어갔는지까지 19개 항목을 확인하고 `artifacts/tools-*.png` 스크린샷을 남깁니다.
 
 파일을 고치지 않고 코드로만 확인하려면 저장 결과물에 대해 rhwp CLI(0.8.7)로 교차 검증할 수 있습니다:
 `rhwp explain saved.hwp` → 원본과 같은 "HWP5, 3쪽, 문단 18개, 표 3개(7×12, 병합 셀)".
@@ -119,6 +135,9 @@ node tests/admin-panel.mjs
 ## 라이선스
 
 - 이 프로젝트(껍데기·빌드): Apache License 2.0 — [LICENSE](LICENSE), [NOTICE](NOTICE)
+- Word 변환 [mammoth.js](https://github.com/mwilliamson/mammoth.js) 1.13 (BSD-2-Clause), 글자 비교
+  [jsdiff](https://github.com/kpdecker/jsdiff) 9.0 (BSD-3-Clause), [diff2html](https://github.com/rtfpessoa/diff2html) 3.5 (MIT)
+  — npm 패키지의 브라우저 배포판을 빌드가 `dist/shell/vendor/`로 옮기며, 각 라이선스 파일도 함께 갑니다
 - 편집기 rhwp: MIT — [LICENSE-rhwp.txt](https://beanalogue.github.io/hwp-web/LICENSE-rhwp.txt)
 - 엔진 `@rhwp/core`: MIT, 제3자 고지는 `THIRD-PARTY-LICENSES-rhwp-core.md`
 - 웹폰트: SIL OFL 1.1 등 (각 폰트 고지는 빌드에 함께 배포)

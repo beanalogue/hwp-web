@@ -48,7 +48,7 @@ import {
   rhwpPatches,
 } from './rhwp-patches.mjs'
 import { HANJA_COMMIT, writeHanjaDictionary } from './hanja-dict.mjs'
-import { webShellPlugin } from './web-shell.mjs'
+import { VENDOR_FILES, webShellPlugin } from './web-shell.mjs'
 
 const SCRIPTS = dirname(fileURLToPath(import.meta.url))
 const APP = resolve(SCRIPTS, '..')
@@ -128,6 +128,15 @@ function stampValue() {
   hash.update(readFileSync(WHEEL_ZOOM))
   for (const file of ['tablet-bar.js', 'tablet-bar.css', 'drive.js']) {
     hash.update(readFileSync(join(APP, 'shell', file)))
+  }
+  for (const [source, name] of VENDOR_FILES) {
+    const file = join(APP, source)
+    hash.update(name)
+    if (existsSync(file)) hash.update(readFileSync(file))
+  }
+  for (const file of readdirSync(join(APP, 'shell', 'templates'))) {
+    hash.update(file)
+    hash.update(readFileSync(join(APP, 'shell', 'templates', file)))
   }
   hash.update(HANJA_COMMIT)
   hash.update(readFileSync(join(CORE_DIR, 'rhwp_bg.wasm')))

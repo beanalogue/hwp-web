@@ -15,6 +15,19 @@ import { fileURLToPath } from 'node:url'
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SHELL_FILES = ['tablet-bar.js', 'tablet-bar.css', 'drive.js']
+/**
+ * 껍데기가 필요할 때만 불러오는 브라우저용 라이브러리 — npm 패키지의 배포판을 dist 로 옮긴다.
+ * (Word .docx 변환 mammoth · 글자 비교 diff, diff2html. 모두 MIT/BSD, 고지 파일도 함께 간다.)
+ */
+export const VENDOR_FILES = [
+  ['node_modules/mammoth/mammoth.browser.min.js', 'mammoth.browser.min.js'],
+  ['node_modules/mammoth/LICENSE', 'LICENSE-mammoth.txt'],
+  ['node_modules/diff/dist/diff.min.js', 'diff.min.js'],
+  ['node_modules/diff/LICENSE', 'LICENSE-jsdiff.txt'],
+  ['node_modules/diff2html/bundles/js/diff2html.min.js', 'diff2html.min.js'],
+  ['node_modules/diff2html/bundles/css/diff2html.min.css', 'diff2html.min.css'],
+  ['node_modules/diff2html/LICENSE.md', 'LICENSE-diff2html.txt'],
+]
 const BRAND_DIR = join(APP, 'shell', 'brand')
 const TEMPLATE_DIR = join(APP, 'shell', 'templates')
 /** S&R Lab — deep slate teal on warm ivory (the lab's own brand). */
@@ -66,6 +79,15 @@ export function webShellPlugin({ base = '/' } = {}) {
           fileName: `shell/${file}`,
           source: readFileSync(join(APP, 'shell', file)),
         })
+      }
+      // Word 문서 변환(mammoth)·버전 비교(diff·diff2html) — 필요할 때만 껍데기가 불러온다.
+      for (const [source, name] of VENDOR_FILES) {
+        const file = join(APP, source)
+        if (!existsSync(file)) {
+          this.error(`shell vendor: ${source} 가 없습니다 — npm install 을 먼저 실행하세요`)
+          continue
+        }
+        this.emitFile({ type: 'asset', fileName: `shell/vendor/${name}`, source: readFileSync(file) })
       }
       for (const file of readdirSync(BRAND_DIR)) {
         if (!/\.(png|ico)$/.test(file)) continue
