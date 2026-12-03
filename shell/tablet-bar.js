@@ -1,9 +1,9 @@
 /**
- * HWP 웹 편집기 — 상단 파일 바와 시트(드라이브 문서함·계정·설정).
+ * HWP 웹 편집기 — 상단 파일 바와 시트(드라이브 문서함·서명·문구·계정·설정).
  *
  * 편집기(rhwp-studio)는 그대로 두고, 스튜디오의 공개 표면으로만 이야기한다.
  *  - 명령: window.rhwpStudio.automation (메뉴·단축키와 같은 CommandDispatcher)
- *  - 바이트: window.rhwpStudio.host (드라이브 문서 열기·내보내기·상태·배율 — 빌드 패치가 더한다)
+ *  - 바이트: window.rhwpStudio.host (드라이브 문서 열기·내보내기·상태·배율·커서 삽입 — 빌드 패치가 더한다)
  *
  * 좁은 화면(≤640px)에서는 파일 바를 한 줄로 접고, 편집기 자체의 메뉴·도구 막대는
  * '도구' 시트에서 켜고 끌 수 있게 해 문서가 화면을 넓게 쓴다.
@@ -13,6 +13,10 @@ import * as drive from './drive.js'
 const PHONE_MAX = 640
 const PENDING_TEXT = '편집기를 불러오는 중입니다…'
 const SIMPLE_KEY = 'hwp-web:simple-chrome'
+const SIGNATURE_KEY = 'hwp-web:signature'
+const PHRASES_KEY = 'hwp-web:phrases'
+/** 서명 기본 너비 — 45mm(1mm = 7200/25.4 HWPUNIT) */
+const SIGNATURE_WIDTH_HU = Math.round((45 / 25.4) * 7200)
 
 const PRIMARY_ACTIONS = [
   { id: 'file:open', label: '열기', title: 'HWP·HWPX·HML 파일 열기' },
@@ -23,6 +27,13 @@ const SECONDARY_ACTIONS = [
   { id: 'file:new-doc', label: '새 문서', title: '새 문서 만들기' },
   { id: 'file:save-as-hwp', label: 'HWP 저장', title: 'HWP 형식(.hwp)으로 저장' },
   { id: 'file:save-as-hwpx', label: 'HWPX 저장', title: 'HWPX 형식(.hwpx)으로 저장' },
+  { id: 'file:print-to-pdf', label: 'PDF 저장', title: '인쇄 창에서 PDF로 저장' },
+]
+
+const DEFAULT_PHRASES = [
+  { label: '소속', text: '' },
+  { label: '직위', text: '' },
+  { label: '성명', text: '권찬영' },
 ]
 
 let automationApi = null
@@ -254,6 +265,69 @@ function sheetButton(label, onClick, kind = '') {
   })
 }
 
+// ── 시트 위에 또 얹는 작은 대화상자 ─────────────────────
+// 이름 묻기·확인·항목 관리처럼 문서함 시트에서 이어지는 동작은 아래 시트를 닫지 않고
+// 위에 겹쳐 띄운다(닫아도 문서함 목록·폴더 위치가 그대로 남는다).
+
+let modalLayer = null
+let modalCloseHandler = null
+
+function modalLayerNode() {
+  if (modalLayer && document.body.contains(modalLayer)) return modalLayer
+  modalLayer = el('div', { class: 'hwp-sheet-layer hwp-modal-layer', hidden: true })
+  modalLayer.addEventListener('click', (event) => {
+    if (event.target === modalLayer) closeModal()
+  })
+  document.body.append(modalLayer)
+  return modalLayer
+}
+
+function closeModal() {
+  if (!modalLayer) return
+  modalLayer.hidden = true
+  modalLayer.replaceChildren()
+  if (modalCloseHandler) {
+    const handler = modalCloseHandler
+    modalCloseHandler = null
+    handler()
+  }
+}
+
+function openModal({ title, content, actions, onClose }) {
+  const layer = modalLayerNode()
+  if (modalCloseHandler) {
+    const previous = modalCloseHandler
+    modalCloseHandler = null
+    previous()
+  }
+  const sheet = el(
+    'div',
+    { class: 'hwp-sheet hwp-sheet--modal', role: 'dialog', 'aria-modal': 'true' },
+    el(
+      'div',
+      { class: 'hwp-sheet__header' },
+      el('h2', { class: 'hwp-sheet__title', text: title }),
+      el('button', {
+        type: 'button',
+        class: 'hwp-sheet__close',
+        'aria-label': '닫기',
+        text: '✕',
+        onclick: () => closeModal(),
+      }),
+    ),
+    el('div', { class: 'hwp-sheet__body' }, content),
+    actions && actions.length ? el('div', { class: 'hwp-sheet__footer' }, actions) : null,
+  )
+  layer.replaceChildren(el('div', { class: 'hwp-sheet__backdrop' }), sheet)
+  layer.hidden = false
+  modalCloseHandler = onClose || null
+  const focusable = sheet.querySelector('input, select')
+  setTimeout(() => {
+    if (focusable) focusable.focus({ preventScroll: true })
+  }, 50)
+  return sheet
+}
+
 function spinnerRow(text) {
   return el(
     'div',
@@ -261,6 +335,74 @@ function spinnerRow(text) {
     el('span', { class: 'hwp-spinner', 'aria-hidden': 'true' }),
     el('span', { text }),
   )
+}
+
+/** 이름을 묻는 작은 시트 — 확인하면 입력값, 취소/닫기면 null. */
+function askName({ title, value = '', label, hint, confirmLabel = '확인', placeholder = '' }) {
+  return new Promise((resolve) => {
+    const input = el('input', { type: 'text', class: 'hwp-input', value, placeholder })
+    const status = el('div', { class: 'hwp-row hwp-row--error' })
+    const submit = () => {
+      const next = input.value.trim()
+      if (!next) {
+        status.textContent = '이름을 입력해 주세요.'
+        input.focus()
+        return
+      }
+      // 닫기 처리(onClose → resolve(null))보다 먼저 답을 확정한다
+      resolve(next)
+      closeModal()
+    }
+    const form = el(
+      'form',
+      {
+        class: 'hwp-stack',
+        onsubmit: (event) => {
+          event.preventDefault()
+          submit()
+        },
+      },
+      hint ? el('p', { class: 'hwp-note', text: hint }) : null,
+      el(
+        'label',
+        { class: 'hwp-field' },
+        label ? el('span', { class: 'hwp-field__label', text: label }) : null,
+        input,
+      ),
+      status,
+    )
+    openModal({
+      title,
+      content: form,
+      actions: [
+        sheetButton('취소', () => {
+          closeModal()
+          resolve(null)
+        }),
+        sheetButton(confirmLabel, submit, 'primary'),
+      ],
+      onClose: () => resolve(null),
+    })
+  })
+}
+
+/** 예/아니오를 묻는 시트 — 확인 true, 취소/닫기 false. */
+function askConfirm({ title, message, confirmLabel = '확인' }) {
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      resolve(value)
+      closeModal()
+    }
+    openModal({
+      title,
+      content: el('p', { class: 'hwp-note', text: message }),
+      actions: [
+        sheetButton('취소', () => finish(false)),
+        sheetButton(confirmLabel, () => finish(true), 'primary'),
+      ],
+      onClose: () => resolve(false),
+    })
+  })
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -371,10 +513,18 @@ function updateAccountButton() {
 
 function openMenuSheet() {
   const content = el('div', { class: 'hwp-menu' })
-  const item = (label, hint, onClick) =>
+  const item = (label, hint, onClick, testId) =>
     el(
       'button',
-      { type: 'button', class: 'hwp-menu__item', onclick: () => { closeSheet(); onClick() } },
+      {
+        type: 'button',
+        class: 'hwp-menu__item',
+        dataset: testId ? { item: testId } : undefined,
+        onclick: () => {
+          closeSheet()
+          onClick()
+        },
+      },
       el('span', { class: 'hwp-menu__label', text: label }),
       hint ? el('span', { class: 'hwp-menu__hint', text: hint }) : null,
     )
@@ -382,14 +532,18 @@ function openMenuSheet() {
   content.append(
     item('새 문서', 'Alt+N', () => runCommand('file:new-doc')),
     item('열기 (내 기기)', 'HWP·HWPX·HML', () => runCommand('file:open')),
-    item('드라이브에서 열기', drive.currentUser() ? '연구소 문서함' : '로그인 필요', () =>
-      openDriveSheet({ mode: 'open' })),
+    item('드라이브에서 열기', drive.currentUser() ? '문서함' : '로그인 필요', () =>
+      openDriveSheet({ mode: 'open' }), 'drive-open'),
+    el('div', { class: 'hwp-menu__sep' }),
+    item('손서명 넣기', '그려서 서명', () => openSignatureSheet(), 'signature'),
+    item('자주 쓰는 문구 넣기', '소속·직위·성명', () => openPhraseSheet(), 'phrases'),
     el('div', { class: 'hwp-menu__sep' }),
     item('저장 (내 기기)', '다운로드', () => runCommand('file:save')),
     item('HWP 저장', '.hwp 내려받기', () => runCommand('file:save-as-hwp')),
     item('HWPX 저장', '.hwpx 내려받기', () => runCommand('file:save-as-hwpx')),
+    item('PDF로 저장', '인쇄 창에서 PDF 선택', () => runCommand('file:print-to-pdf'), 'pdf'),
     item('드라이브에 저장', drive.currentUser() ? '덮어쓰기·새 파일' : '로그인 필요', () =>
-      saveToDrive()),
+      saveToDrive(), 'drive-save'),
     el('div', { class: 'hwp-menu__sep' }),
     item('화면 맞춤', `지금 ${zoomPercent()}%`, () => {
       runCommand('view:zoom-fit-width')
@@ -448,6 +602,12 @@ function openLoginSheet({ next } = {}) {
     placeholder: '비밀번호',
     autocomplete: 'current-password',
   })
+  const rememberInput = el('input', {
+    type: 'checkbox',
+    name: 'remember',
+    class: 'hwp-check__input',
+  })
+  rememberInput.checked = drive.rememberDefault()
   const status = el('div', { class: 'hwp-row hwp-row--muted' })
   const form = el(
     'form',
@@ -466,10 +626,15 @@ function openLoginSheet({ next } = {}) {
         status.className = 'hwp-row hwp-row--muted'
         status.replaceChildren(spinnerRow('로그인하는 중…'))
         try {
-          const result = await drive.login(id, pw)
+          const result = await drive.login(id, pw, rememberInput.checked)
           updateAccountButton()
           closeSheet()
-          say(`${result.user.name || result.user.id} 님으로 로그인했습니다.`)
+          say(
+            rememberInput.checked
+              ? `${result.user.name || result.user.id} 님으로 로그인했습니다.`
+              : `${result.user.name || result.user.id} 님으로 로그인했습니다. 이 창을 닫으면 로그아웃됩니다.`,
+            6000,
+          )
           if (next) next(result)
         } catch (error) {
           status.className = 'hwp-row hwp-row--error'
@@ -481,6 +646,16 @@ function openLoginSheet({ next } = {}) {
     },
     el('label', { class: 'hwp-field' }, el('span', { class: 'hwp-field__label', text: '아이디' }), idInput),
     el('label', { class: 'hwp-field' }, el('span', { class: 'hwp-field__label', text: '비밀번호' }), pwInput),
+    el(
+      'label',
+      { class: 'hwp-check' },
+      rememberInput,
+      el('span', { class: 'hwp-check__text', text: '로그인 유지 (30일)' }),
+    ),
+    el('p', {
+      class: 'hwp-note',
+      text: '공용 태블릿에서는 체크를 풀어 두세요. 그러면 이 탭을 닫을 때 자동으로 로그아웃됩니다.',
+    }),
     status,
   )
 
@@ -495,7 +670,7 @@ function openLoginSheet({ next } = {}) {
       {},
       el('p', {
         class: 'hwp-note',
-        text: '연구실 공유문서함(S&R_HWP_공유문서함)에 들어가려면 연구실에서 받은 아이디로 로그인하세요. 로그인 상태는 이 기기에 남습니다.',
+        text: '연구실 공유문서함(S&R_HWP_공유문서함)에 들어가려면 연구실에서 받은 아이디로 로그인하세요. 내 개인 폴더와 공용폴더가 함께 보입니다.',
       }),
       form,
     ),
@@ -519,14 +694,26 @@ function openAccountSheet() {
         {},
         el('div', { class: 'hwp-account__name', text: user.name || user.id }),
         el('div', { class: 'hwp-account__id', text: `${user.id} · ${user.role === 'admin' ? '관리자' : '연구원'}` }),
+        el('div', {
+          class: 'hwp-account__id',
+          text: drive.sessionIsTabOnly() ? '이 탭에서만 로그인됨 (닫으면 로그아웃)' : '이 기기에 로그인 유지 중',
+        }),
       ),
     ),
   )
 
-  content.append(
-    el('div', { class: 'hwp-menu__sep' }),
-    passwordSection(),
-  )
+  const folders = drive.session() || {}
+  if (folders.personal) {
+    content.append(
+      el('div', { class: 'hwp-menu__sep' }),
+      el('p', {
+        class: 'hwp-note',
+        text: `내 폴더: ${folders.personal.name} · 공용: ${folders.shared ? folders.shared.name : '공용폴더'}`,
+      }),
+    )
+  }
+
+  content.append(el('div', { class: 'hwp-menu__sep' }), passwordSection())
 
   if (user.role === 'admin') content.append(usersSection())
 
@@ -643,7 +830,7 @@ function usersSection() {
       nameInput.value = ''
       pwInput.value = ''
       status.className = 'hwp-row hwp-row--ok'
-      status.textContent = '계정을 추가했습니다.'
+      status.textContent = '계정을 추가했습니다. 개인 폴더도 함께 만들었습니다.'
       void refresh()
     } catch (error) {
       status.className = 'hwp-row hwp-row--error'
@@ -724,32 +911,131 @@ function openDriveSheet(options = { mode: 'open' }) {
     openLoginSheet({ next: () => openDriveSheet(options) })
     return
   }
-  const state = { mode: options.mode || 'open', folderId: options.folderId || '', trail: [] }
-  const content = el('div', { class: 'hwp-drive' })
+  const state = {
+    mode: options.mode || 'open',
+    folderId: options.folderId || '',
+    trail: [],
+    result: null,
+    query: '',
+    searchResult: null,
+    searching: false,
+    searchToken: 0,
+  }
+  const bodyNode = el('div', { class: 'hwp-drive__body' })
+  const recentBox = el('div', { class: 'hwp-recent' })
+  const searchInput = el('input', {
+    type: 'search',
+    class: 'hwp-input hwp-drive__search',
+    placeholder: '파일 이름 검색',
+    autocomplete: 'off',
+    dataset: { field: 'search' },
+  })
+  const searchStatus = el('div', { class: 'hwp-drive__search-status' })
+  const content = el(
+    'div',
+    { class: 'hwp-drive' },
+    searchInput,
+    recentBox,
+    searchStatus,
+    bodyNode,
+  )
   const footer = el('div', { class: 'hwp-sheet__footer-inline' })
 
+  let searchTimer = null
+  searchInput.addEventListener('input', () => {
+    state.query = searchInput.value.trim()
+    clearTimeout(searchTimer)
+    if (!state.query) {
+      state.searchResult = null
+      state.searching = false
+      state.searchToken += 1
+      render()
+      return
+    }
+    // 지금 폴더 목록에서 먼저 거른다(즉시 반응), 문서함 전체 검색은 잠시 뒤
+    render()
+    searchTimer = setTimeout(() => void runSearch(), 350)
+  })
+
+  const runSearch = async () => {
+    const token = ++state.searchToken
+    state.searching = true
+    render()
+    try {
+      const result = await drive.search(state.query)
+      if (token !== state.searchToken) return
+      state.searchResult = result
+    } catch (error) {
+      if (token !== state.searchToken) return
+      state.searchResult = { ok: false, message: error.message || '검색하지 못했습니다.', results: [] }
+    } finally {
+      if (token === state.searchToken) {
+        state.searching = false
+        render()
+      }
+    }
+  }
+
   const refresh = async () => {
-    content.replaceChildren(spinnerRow('문서함을 불러오는 중…'))
+    bodyNode.replaceChildren(spinnerRow('문서함을 불러오는 중…'))
     try {
       const result = await drive.list(state.folderId)
+      state.result = result
       state.trail = result.path || []
-      render(result)
+      renderRecent()
+      render()
     } catch (error) {
       if (error.code === 'SESSION_EXPIRED') {
         openLoginSheet({ next: () => openDriveSheet(options) })
         return
       }
-      content.replaceChildren(
+      bodyNode.replaceChildren(
         el('div', { class: 'hwp-row hwp-row--error', text: error.message || '문서함을 불러오지 못했습니다.' }),
         el('div', { class: 'hwp-row' }, sheetButton('다시 시도', () => void refresh())),
       )
     }
   }
 
-  const render = (result) => {
+  // ── 최근 연 문서 ─────────────────────────────────────────
+  const renderRecent = () => {
+    const list = drive.recentFiles()
+    recentBox.replaceChildren()
+    if (list.length === 0 || state.query) {
+      recentBox.hidden = true
+      return
+    }
+    recentBox.hidden = false
+    recentBox.append(el('span', { class: 'hwp-recent__label', text: '최근 연 문서' }))
+    const strip = el('div', { class: 'hwp-recent__list' })
+    for (const item of list) {
+      strip.append(
+        el('button', {
+          type: 'button',
+          class: 'hwp-recent__chip',
+          title: item.name,
+          dataset: { recent: item.id },
+          onclick: () => void openRecent(item),
+        }, item.name),
+      )
+    }
+    recentBox.append(strip)
+  }
+
+  const openRecent = async (item) => {
+    await openDriveFile({ id: item.id, name: item.name }, item.folderId || '')
+  }
+
+  // ── 렌더 ────────────────────────────────────────────────
+  const render = () => {
+    const result = state.result
+    if (!result) return
+    if (state.query) {
+      renderSearch(result)
+      return
+    }
     const parts = []
 
-    // 경로(빵 부스러기)
+    // 경로(빵 부스러기) + 폴더 도구
     const crumbs = el('div', { class: 'hwp-crumbs' })
     const crumbNodes = []
     state.trail.forEach((folder, index) => {
@@ -757,7 +1043,7 @@ function openDriveSheet(options = { mode: 'open' }) {
         el('button', {
           type: 'button',
           class: 'hwp-crumb',
-          text: folder.name,
+          text: index === 0 ? '문서함' : folder.name,
           onclick: () => {
             state.folderId = index === 0 ? '' : folder.id
             void refresh()
@@ -769,7 +1055,21 @@ function openDriveSheet(options = { mode: 'open' }) {
       }
     })
     crumbs.append(...crumbNodes)
-    parts.push(crumbs)
+    parts.push(
+      el(
+        'div',
+        { class: 'hwp-row hwp-row--between hwp-crumbrow' },
+        crumbs,
+        el(
+          'div',
+          { class: 'hwp-crumbrow__tools' },
+          result.area !== 'root'
+            ? sheetButton('+ 새 폴더', () => void createFolder(result.folder.id), 'plain')
+            : null,
+          sheetButton('새로 고침', () => void refresh(), 'plain'),
+        ),
+      ),
+    )
 
     if (state.mode === 'save') {
       parts.push(
@@ -787,18 +1087,40 @@ function openDriveSheet(options = { mode: 'open' }) {
       for (const folder of result.folders) {
         folderList.append(
           el(
-            'button',
-            {
-              type: 'button',
-              class: 'hwp-file',
-              onclick: () => {
-                state.folderId = folder.id
-                void refresh()
+            'div',
+            { class: 'hwp-file', dataset: { folderId: folder.id, folderName: folder.name } },
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'hwp-file__open',
+                onclick: () => {
+                  state.folderId = folder.id
+                  void refresh()
+                },
               },
-            },
-            el('span', { class: 'hwp-file__icon', text: '📁' }),
-            el('span', { class: 'hwp-file__name', text: folder.name }),
-            el('span', { class: 'hwp-file__meta', text: '폴더' }),
+              el('span', { class: 'hwp-file__icon', text: folder.kind === 'personal' ? '🔒' : '📁' }),
+              el(
+                'span',
+                { class: 'hwp-file__text' },
+                el('span', { class: 'hwp-file__name', text: folder.name }),
+                el('span', {
+                  class: 'hwp-file__meta',
+                  text: folder.kind === 'personal' ? '내 폴더' : folder.kind === 'shared' ? '공용' : '폴더',
+                }),
+              ),
+            ),
+            el('button', {
+              type: 'button',
+              class: 'hwp-file__more',
+              title: '폴더 관리',
+              'aria-label': `${folder.name} 폴더 관리`,
+              text: '⋯',
+              onclick: (event) => {
+                event.stopPropagation()
+                openFolderActions(folder)
+              },
+            }),
           ),
         )
       }
@@ -817,47 +1139,222 @@ function openDriveSheet(options = { mode: 'open' }) {
     } else {
       const fileList = el('div', { class: 'hwp-filelist' })
       for (const file of result.files) {
-        fileList.append(
-          el(
-            'div',
-            { class: `hwp-file${currentDriveFile && currentDriveFile.id === file.id ? ' is-current' : ''}` },
-            el(
-              'button',
-              {
-                type: 'button',
-                class: 'hwp-file__open',
-                onclick: () => openDriveFile(file),
-              },
-              el('span', { class: 'hwp-file__icon', text: extensionOf(file.name) === 'hwpx' ? '📄' : '📝' }),
-              el(
-                'span',
-                { class: 'hwp-file__text' },
-                el('span', { class: 'hwp-file__name', text: file.name }),
-                el('span', {
-                  class: 'hwp-file__meta',
-                  text: [drive.formatSize(file.size), drive.formatTime(file.modifiedTime)]
-                    .filter(Boolean)
-                    .join(' · '),
-                }),
-              ),
-            ),
-            el('button', {
-              type: 'button',
-              class: 'hwp-file__link',
-              title: '드라이브 링크 복사',
-              text: '링크',
-              onclick: async (event) => {
-                event.stopPropagation()
-                await copyDriveLink(file)
-              },
-            }),
-          ),
-        )
+        fileList.append(renderFileRow(file, result.folder.id))
       }
       parts.push(fileList)
     }
 
-    content.replaceChildren(...parts)
+    bodyNode.replaceChildren(...parts)
+  }
+
+  const renderSearch = (result) => {
+    const query = state.query.toLowerCase()
+    const local = (result.files || []).filter((file) => String(file.name).toLowerCase().includes(query))
+    const remoteList = state.searchResult && Array.isArray(state.searchResult.results) ? state.searchResult.results : []
+    const seen = new Set(local.map((file) => file.id))
+    const remote = remoteList.filter((file) => !seen.has(file.id))
+    const parts = []
+
+    parts.push(
+      el('div', { class: 'hwp-row hwp-row--between hwp-crumbrow' }, [
+        el('span', { class: 'hwp-row hwp-row--muted', text: `“${state.query}” 검색` }),
+        sheetButton('지우기', () => {
+          searchInput.value = ''
+          state.query = ''
+          state.searchResult = null
+          render()
+        }, 'plain'),
+      ]),
+    )
+
+    if (local.length > 0) {
+      parts.push(el('div', { class: 'hwp-section-label', text: `이 폴더 (${result.folder.name})` }))
+      const list = el('div', { class: 'hwp-filelist' })
+      for (const file of local) list.append(renderFileRow(file, result.folder.id))
+      parts.push(list)
+    }
+
+    if (state.searching) {
+      parts.push(spinnerRow('문서함 전체를 찾는 중…'))
+    } else if (state.searchResult && state.searchResult.ok === false) {
+      parts.push(el('div', { class: 'hwp-row hwp-row--error', text: state.searchResult.message }))
+    } else if (remote.length > 0 || (state.query && local.length === 0)) {
+      parts.push(el('div', { class: 'hwp-section-label', text: `문서함 전체 (${remote.length})` }))
+      const list = el('div', { class: 'hwp-filelist' })
+      for (const file of remote) {
+        list.append(renderFileRow(file, file.folderId, (file.path || []).slice(1).join(' › ')))
+      }
+      parts.push(list)
+    }
+
+    if (!state.searching && local.length === 0 && remote.length === 0) {
+      parts.push(el('div', { class: 'hwp-empty', text: '이 이름의 문서가 없습니다.' }))
+    }
+
+    bodyNode.replaceChildren(...parts)
+  }
+
+  const renderFileRow = (file, folderId, pathLabel) => {
+    return el(
+      'div',
+      {
+        class: `hwp-file${currentDriveFile && currentDriveFile.id === file.id ? ' is-current' : ''}`,
+        dataset: { fileId: file.id, fileName: file.name },
+      },
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'hwp-file__open',
+          onclick: () => void openDriveFile(file, folderId),
+        },
+        el('span', { class: 'hwp-file__icon', text: extensionOf(file.name) === 'hwpx' ? '📄' : '📝' }),
+        el(
+          'span',
+          { class: 'hwp-file__text' },
+          el('span', { class: 'hwp-file__name', text: file.name }),
+          el('span', {
+            class: 'hwp-file__meta',
+            text: [pathLabel, drive.formatSize(file.size), drive.formatTime(file.modifiedTime)]
+              .filter(Boolean)
+              .join(' · '),
+          }),
+        ),
+      ),
+      el('button', {
+        type: 'button',
+        class: 'hwp-file__more',
+        title: '문서 관리',
+        'aria-label': `${file.name} 문서 관리`,
+        text: '⋯',
+        onclick: (event) => {
+          event.stopPropagation()
+          openFileActions(file, folderId)
+        },
+      }),
+    )
+  }
+
+  // ── 폴더·문서 관리 ──────────────────────────────────────
+  const createFolder = async (parentId) => {
+    const name = await askName({
+      title: '새 폴더',
+      label: '폴더 이름',
+      confirmLabel: '만들기',
+      placeholder: '예: 2026년 서류',
+      hint: '지금 보고 있는 폴더 안에 만듭니다.',
+    })
+    if (!name) return
+    try {
+      await drive.makeFolder(parentId, name)
+      say(`‘${name}’ 폴더를 만들었습니다.`)
+      await refresh()
+    } catch (error) {
+      say(error.message || '폴더를 만들지 못했습니다.', 6000)
+    }
+  }
+
+  const openFolderActions = (folder) => {
+    const protectedFolder = folder.kind === 'personal' || folder.kind === 'shared' || folder.kind === 'root'
+    const content = el('div', { class: 'hwp-menu' })
+    const item = (label, hint, onClick) =>
+      el(
+        'button',
+        { type: 'button', class: 'hwp-menu__item', onclick: () => { closeModal(); onClick() } },
+        el('span', { class: 'hwp-menu__label', text: label }),
+        hint ? el('span', { class: 'hwp-menu__hint', text: hint }) : null,
+      )
+    content.append(
+      item('열기', '이 폴더로 들어가기', () => {
+        state.folderId = folder.id
+        void refresh()
+      }),
+    )
+    if (!protectedFolder) {
+      content.append(
+        item('이름 바꾸기', '', async () => {
+          const name = await askName({
+            title: '폴더 이름 바꾸기',
+            value: folder.name,
+            label: '새 이름',
+            confirmLabel: '바꾸기',
+          })
+          if (!name) return
+          try {
+            await drive.renameEntry({ folderId: folder.id, name })
+            say(`폴더 이름을 ‘${name}’(으)로 바꿨습니다.`)
+            await refresh()
+          } catch (error) {
+            say(error.message || '이름을 바꾸지 못했습니다.', 6000)
+          }
+        }),
+        item('휴지통으로 이동', '30일 안에 복구할 수 있습니다', async () => {
+          const ok = await askConfirm({
+            title: '폴더 삭제',
+            message: `‘${folder.name}’ 폴더와 그 안의 문서를 휴지통으로 옮길까요? 드라이브 휴지통에서 30일 안에 되살릴 수 있습니다.`,
+            confirmLabel: '휴지통으로',
+          })
+          if (!ok) return
+          try {
+            await drive.trashEntry({ folderId: folder.id })
+            say(`‘${folder.name}’ 폴더를 휴지통으로 옮겼습니다.`)
+            await refresh()
+          } catch (error) {
+            say(error.message || '삭제하지 못했습니다.', 6000)
+          }
+        }),
+      )
+    }
+    openModal({ title: folder.name, content })
+  }
+
+  const openFileActions = (file, folderId) => {
+    const content = el('div', { class: 'hwp-menu' })
+    const item = (label, hint, onClick) =>
+      el(
+        'button',
+        { type: 'button', class: 'hwp-menu__item', onclick: () => { closeModal(); onClick() } },
+        el('span', { class: 'hwp-menu__label', text: label }),
+        hint ? el('span', { class: 'hwp-menu__hint', text: hint }) : null,
+      )
+    content.append(
+      item('열기', '', () => void openDriveFile(file, folderId)),
+      item('링크 복사', '드라이브 주소', () => void copyDriveLink(file)),
+      item('이름 바꾸기', '', async () => {
+        const name = await askName({
+          title: '이름 바꾸기',
+          value: file.name,
+          label: '새 이름',
+          confirmLabel: '바꾸기',
+        })
+        if (!name) return
+        try {
+          await drive.renameEntry({ fileId: file.id, name })
+          say(`이름을 ‘${name}’(으)로 바꿨습니다.`)
+          await refresh()
+        } catch (error) {
+          say(error.message || '이름을 바꾸지 못했습니다.', 6000)
+        }
+      }),
+      item('휴지통으로 이동', '30일 안에 복구할 수 있습니다', async () => {
+        const ok = await askConfirm({
+          title: '문서 삭제',
+          message: `‘${file.name}’을(를) 휴지통으로 옮길까요? 드라이브 휴지통에서 30일 안에 되살릴 수 있습니다.`,
+          confirmLabel: '휴지통으로',
+        })
+        if (!ok) return
+        try {
+          await drive.trashEntry({ fileId: file.id })
+          drive.forgetRecent(file.id)
+          if (currentDriveFile && currentDriveFile.id === file.id) currentDriveFile = null
+          say(`‘${file.name}’을(를) 휴지통으로 옮겼습니다.`)
+          await refresh()
+        } catch (error) {
+          say(error.message || '삭제하지 못했습니다.', 6000)
+        }
+      }),
+    )
+    openModal({ title: file.name, content })
   }
 
   const saveNewInto = (folderId) => {
@@ -865,30 +1362,31 @@ function openDriveSheet(options = { mode: 'open' }) {
     saveToDrive({ folderId })
   }
 
-  const openDriveFile = async (file) => {
+  const openDriveFile = async (file, folderId) => {
     if (isDirty()) {
-      askBeforeReplace(() => loadDriveFile(file))
+      askBeforeReplace(() => loadDriveFile(file, folderId))
       return
     }
-    await loadDriveFile(file)
+    await loadDriveFile(file, folderId)
   }
 
-  const loadDriveFile = async (file) => {
-    content.replaceChildren(spinnerRow(`${file.name} 여는 중…`))
+  const loadDriveFile = async (file, folderId) => {
+    bodyNode.replaceChildren(spinnerRow(`${file.name} 여는 중…`))
     try {
       const { bytes } = await drive.readFile(file.id)
       const api = host()
       if (!api) throw new Error('편집기가 준비되지 않았습니다.')
       const opened = await openDocumentBytes(api, bytes, file.name)
       if (!opened) throw new Error('문서를 여는 데 실패했습니다. 다시 시도해 주세요.')
-      currentDriveFile = { id: file.id, name: file.name, folderId: state.folderId || '' }
+      currentDriveFile = { id: file.id, name: file.name, folderId: folderId || '' }
+      drive.rememberRecent({ id: file.id, name: file.name }, folderId || '')
       closeSheet()
       say(`${file.name} 을(를) 드라이브에서 열었습니다.`)
       setTimeout(() => {
         if (isPhone()) runCommand('view:zoom-fit-width')
       }, 1200)
     } catch (error) {
-      content.replaceChildren(
+      bodyNode.replaceChildren(
         el('div', { class: 'hwp-row hwp-row--error', text: error.message || '파일을 열지 못했습니다.' }),
         el('div', { class: 'hwp-row' }, sheetButton('돌아가기', () => void refresh())),
       )
@@ -896,7 +1394,6 @@ function openDriveSheet(options = { mode: 'open' }) {
   }
 
   footer.append(
-    sheetButton('새로 고침', () => void refresh()),
     state.mode === 'open'
       ? sheetButton('드라이브에 저장', () => { closeSheet(); saveToDrive() }, 'primary')
       : null,
@@ -907,6 +1404,7 @@ function openDriveSheet(options = { mode: 'open' }) {
     content: el('div', {}, content, footer),
     wide: true,
   })
+  renderRecent()
   void refresh()
 }
 
@@ -993,6 +1491,7 @@ function saveToDrive(options = {}) {
   const opened = currentDriveFile
   const defaultName = opened ? opened.name : documentName()
   const defaultFormat = extensionOf(defaultName) === 'hwpx' ? 'hwpx' : 'hwp'
+  const personalName = (drive.session() || {}).personal ? drive.session().personal.name : '내 개인 폴더'
 
   const nameInput = el('input', { type: 'text', class: 'hwp-input', value: defaultName })
   const formatSelect = el(
@@ -1034,8 +1533,9 @@ function saveToDrive(options = {}) {
       currentDriveFile = {
         id: result.file.id,
         name: result.file.name,
-        folderId: folderId || (opened && opened.folderId) || '',
+        folderId: (result.folder && result.folder.id) || folderId || (opened && opened.folderId) || '',
       }
+      drive.rememberRecent(result.file, currentDriveFile.folderId)
       try {
         studio().notifySaved(result.file.name)
       } catch {
@@ -1062,7 +1562,7 @@ function saveToDrive(options = {}) {
         })
       : el('p', {
           class: 'hwp-note',
-          text: '연구실 공유문서함(S&R_HWP_공유문서함)에 저장합니다. 폴더를 고르려면 “폴더 고르기”를 누르세요.',
+          text: `새 파일은 기본으로 내 개인 폴더(${personalName})에 저장합니다. 공용폴더에 두려면 “폴더 고르기”로 공용폴더를 고르세요.`,
         }),
     el('label', { class: 'hwp-field' }, el('span', { class: 'hwp-field__label', text: '파일 이름' }), nameInput),
     el('label', { class: 'hwp-field' }, el('span', { class: 'hwp-field__label', text: '형식' }), formatSelect),
@@ -1089,14 +1589,15 @@ function saveToDrive(options = {}) {
 
 function showSaved(result) {
   const file = result.file
+  const folderName = result.folder ? result.folder.name : ''
   const content = el(
     'div',
     { class: 'hwp-stack' },
-    el('p', { class: 'hwp-note hwp-note--ok', text: `“${file.name}”을(를) 드라이브에 저장했습니다.` }),
+    el('p', { class: 'hwp-note hwp-note--ok', text: `“${file.name}”을(를) 드라이브에 저장했습니다.${folderName ? ` (${folderName})` : ''}` }),
     el('div', { class: 'hwp-row' }, sheetButton('공유 링크 복사', () => void copyDriveLink(file))),
     el('p', {
       class: 'hwp-note',
-      text: '연구원은 드라이브 앱이나 이 웹앱의 ‘드라이브’에서 같은 파일을 열 수 있습니다.',
+      text: '드라이브 앱이나 이 웹앱의 ‘드라이브’에서 같은 파일을 열 수 있습니다.',
     }),
   )
   openSheet({ title: '저장 완료', content, actions: [sheetButton('확인', () => closeSheet(), 'primary')] })
@@ -1128,6 +1629,338 @@ async function openDocumentBytes(api, bytes, fileName, attempts = 2) {
     }
   }
   return false
+}
+
+// ─────────────────────────────────────────────────────────────
+// 손서명
+// ─────────────────────────────────────────────────────────────
+
+function readSignature() {
+  try {
+    return localStorage.getItem(SIGNATURE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function saveSignature(dataUrl) {
+  try {
+    if (dataUrl) localStorage.setItem(SIGNATURE_KEY, dataUrl)
+    else localStorage.removeItem(SIGNATURE_KEY)
+  } catch {
+    /* 저장 공간이 없으면 이번만 쓴다 */
+  }
+}
+
+/** 그린 부분만 잘라 낸 PNG — 투명 여백 때문에 서명이 작아 보이지 않게. */
+function cropCanvas(canvas) {
+  const ctx = canvas.getContext('2d')
+  const { width, height } = canvas
+  const image = ctx.getImageData(0, 0, width, height)
+  const data = image.data
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const alpha = data[(y * width + x) * 4 + 3]
+      if (alpha > 12) {
+        if (x < minX) minX = x
+        if (y < minY) minY = y
+        if (x > maxX) maxX = x
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+  if (maxX < 0 || maxY < 0) return ''
+  const pad = 10
+  minX = Math.max(0, minX - pad)
+  minY = Math.max(0, minY - pad)
+  maxX = Math.min(width - 1, maxX + pad)
+  maxY = Math.min(height - 1, maxY + pad)
+  const out = document.createElement('canvas')
+  out.width = maxX - minX + 1
+  out.height = maxY - minY + 1
+  out.getContext('2d').drawImage(canvas, minX, minY, out.width, out.height, 0, 0, out.width, out.height)
+  return out.toDataURL('image/png')
+}
+
+function dataUrlToBytes(dataUrl) {
+  const base64 = String(dataUrl || '').split(',')[1] || ''
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+function imageSize(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight })
+    image.onerror = () => reject(new Error('서명 이미지를 읽지 못했습니다.'))
+    image.src = dataUrl
+  })
+}
+
+async function insertSignature(dataUrl) {
+  const api = host()
+  if (!api || !api.insertImageAtCaret) {
+    say('편집기를 불러오는 중입니다. 잠시 뒤 다시 해 보세요.')
+    return false
+  }
+  try {
+    const size = await imageSize(dataUrl)
+    const result = api.insertImageAtCaret(dataUrlToBytes(dataUrl), {
+      extension: 'png',
+      naturalWidth: size.width,
+      naturalHeight: size.height,
+      widthHu: SIGNATURE_WIDTH_HU,
+      name: 'signature.png',
+    })
+    if (!result || result.ok === false) {
+      say((result && result.message) || '서명을 넣지 못했습니다.')
+      return false
+    }
+    saveSignature(dataUrl)
+    closeSheet()
+    say('서명을 커서 자리에 넣었습니다.')
+    return true
+  } catch (error) {
+    say(error.message || '서명을 넣지 못했습니다.')
+    return false
+  }
+}
+
+function openSignatureSheet() {
+  const saved = readSignature()
+  const canvas = el('canvas', { class: 'hwp-sign__canvas', width: 640, height: 300 })
+  const ctx = canvas.getContext('2d')
+  let drawing = false
+  let hasInk = false
+
+  const reset = () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.lineWidth = 5
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.strokeStyle = '#111111'
+    hasInk = false
+  }
+  reset()
+
+  const pointOf = (event) => {
+    const rect = canvas.getBoundingClientRect()
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+    }
+  }
+  canvas.addEventListener('pointerdown', (event) => {
+    event.preventDefault()
+    drawing = true
+    try {
+      canvas.setPointerCapture(event.pointerId)
+    } catch {
+      /* ignore */
+    }
+    const point = pointOf(event)
+    ctx.beginPath()
+    ctx.moveTo(point.x, point.y)
+    hasInk = true
+  })
+  canvas.addEventListener('pointermove', (event) => {
+    if (!drawing) return
+    event.preventDefault()
+    const point = pointOf(event)
+    ctx.lineTo(point.x, point.y)
+    ctx.stroke()
+  })
+  const end = () => {
+    drawing = false
+  }
+  canvas.addEventListener('pointerup', end)
+  canvas.addEventListener('pointercancel', end)
+  canvas.addEventListener('pointerleave', end)
+
+  const previewBox = el('div', { class: 'hwp-sign__saved' })
+  if (saved) {
+    previewBox.append(
+      el('span', { class: 'hwp-note', text: '저장된 서명' }),
+      el('img', { class: 'hwp-sign__preview', src: saved, alt: '저장된 서명' }),
+      el(
+        'div',
+        { class: 'hwp-row' },
+        sheetButton('이 서명 넣기', () => void insertSignature(saved), 'primary'),
+        sheetButton('지우고 새로 그리기', () => {
+          saveSignature('')
+          closeSheet()
+          openSignatureSheet()
+        }),
+      ),
+    )
+  } else {
+    previewBox.hidden = true
+  }
+
+  const content = el(
+    'div',
+    { class: 'hwp-stack' },
+    el('p', { class: 'hwp-note', text: '손가락이나 마우스로 서명하세요. 넣은 뒤에도 서명은 이 기기에 저장되어 다음에 원탭으로 쓸 수 있습니다.' }),
+    previewBox,
+    el('div', { class: 'hwp-sign__pad' }, canvas),
+    el(
+      'div',
+      { class: 'hwp-row' },
+      sheetButton('지우기', () => reset()),
+      sheetButton('이 서명 넣기', async () => {
+        const dataUrl = cropCanvas(canvas)
+        if (!dataUrl) {
+          say('먼저 서명을 그려 주세요.')
+          return
+        }
+        await insertSignature(dataUrl)
+      }, 'primary'),
+    ),
+  )
+
+  openSheet({ title: '손서명 넣기', content, wide: true })
+}
+
+// ─────────────────────────────────────────────────────────────
+// 자주 쓰는 문구
+// ─────────────────────────────────────────────────────────────
+
+function readPhrases() {
+  try {
+    const raw = localStorage.getItem(PHRASES_KEY)
+    if (!raw) return DEFAULT_PHRASES.map((item) => ({ ...item }))
+    const list = JSON.parse(raw)
+    if (!Array.isArray(list) || list.length === 0) return DEFAULT_PHRASES.map((item) => ({ ...item }))
+    return list
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({ label: String(item.label || ''), text: String(item.text || '') }))
+  } catch {
+    return DEFAULT_PHRASES.map((item) => ({ ...item }))
+  }
+}
+
+function savePhrases(list) {
+  try {
+    localStorage.setItem(PHRASES_KEY, JSON.stringify(list))
+  } catch {
+    /* ignore */
+  }
+}
+
+function insertPhrase(text) {
+  const value = String(text || '')
+  if (!value.trim()) {
+    say('문구를 먼저 입력해 주세요.')
+    return false
+  }
+  const api = host()
+  if (!api || !api.insertTextAtCaret) {
+    say('편집기를 불러오는 중입니다. 잠시 뒤 다시 해 보세요.')
+    return false
+  }
+  const result = api.insertTextAtCaret(value)
+  if (!result || result.ok === false) {
+    say((result && result.message) || '문구를 넣지 못했습니다.')
+    return false
+  }
+  closeSheet()
+  say('문구를 커서 자리에 넣었습니다.')
+  return true
+}
+
+function openPhraseSheet() {
+  let list = readPhrases()
+  const listNode = el('div', { class: 'hwp-phrases' })
+  const status = el('div', { class: 'hwp-row hwp-row--muted' })
+  const dirty = el('span', { class: 'hwp-note', text: '' })
+  let changed = false
+
+  const markChanged = () => {
+    changed = true
+    savePhrases(list)
+    dirty.textContent = '저장됨'
+    clearTimeout(markChanged.timer)
+    markChanged.timer = setTimeout(() => {
+      dirty.textContent = ''
+    }, 1500)
+  }
+
+  const render = () => {
+    listNode.replaceChildren(
+      ...list.map((item, index) =>
+        el(
+          'div',
+          { class: 'hwp-phrase' },
+          el('input', {
+            type: 'text',
+            class: 'hwp-input hwp-phrase__label',
+            value: item.label,
+            placeholder: '이름',
+            'aria-label': '문구 이름',
+            oninput: (event) => {
+              list[index].label = event.target.value
+              markChanged()
+            },
+          }),
+          el('input', {
+            type: 'text',
+            class: 'hwp-input hwp-phrase__text',
+            value: item.text,
+            placeholder: '넣을 내용',
+            'aria-label': '문구 내용',
+            oninput: (event) => {
+              list[index].text = event.target.value
+              markChanged()
+            },
+          }),
+          el(
+            'div',
+            { class: 'hwp-phrase__actions' },
+            sheetButton('넣기', () => insertPhrase(list[index].text), 'primary'),
+            el('button', {
+              type: 'button',
+              class: 'hwp-link',
+              text: '삭제',
+              onclick: () => {
+                list = list.filter((_, i) => i !== index)
+                markChanged()
+                render()
+              },
+            }),
+          ),
+        ),
+      ),
+    )
+  }
+  render()
+
+  const addButton = sheetButton('+ 문구 추가', () => {
+    list = list.concat([{ label: '', text: '' }])
+    markChanged()
+    render()
+    const inputs = listNode.querySelectorAll('.hwp-phrase__label')
+    if (inputs.length) inputs[inputs.length - 1].focus()
+  })
+
+  const content = el(
+    'div',
+    { class: 'hwp-stack' },
+    el('p', {
+      class: 'hwp-note',
+      text: '소속·직위·성명처럼 자주 쓰는 문구를 저장해 두고 커서 자리에 원탭으로 넣습니다. 고친 내용은 이 기기에 저장됩니다.',
+    }),
+    listNode,
+    el('div', { class: 'hwp-row hwp-row--between' }, addButton, dirty),
+    status,
+  )
+
+  openSheet({ title: '자주 쓰는 문구', content, wide: true })
 }
 
 // ─────────────────────────────────────────────────────────────
