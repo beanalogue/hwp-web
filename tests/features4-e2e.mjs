@@ -292,6 +292,39 @@ async function main() {
     const docText = await page.evaluate(() => window.rhwpStudio.host.text())
     check('삽입한 결과가 문서 글자에 들어갔다', docText.includes('교정된 본문입니다.') && docText.includes('둘째 줄입니다.'), JSON.stringify(docText.slice(-80)))
 
+    // ── 버전 비교(Diff)의 드라이브 고르기에도 .docx 가 보인다 ──
+    const aiClose = page.locator('.hwp-sheet__close')
+    if (await aiClose.count()) await aiClose.first().click().catch(() => {})
+    await page.locator('#hwp-file-bar .hwp-file-bar__menu').click()
+    await page.waitForSelector('.hwp-sheet .hwp-menu', { timeout: 10000 })
+    await page.locator('.hwp-sheet .hwp-menu__item[data-item="diff"]').click()
+    await page.waitForSelector('.hwp-diff', { timeout: 15000 })
+    await page.locator('.hwp-diff__row').first().locator('button', { hasText: '드라이브' }).click()
+    await page.waitForSelector('.hwp-modal-layer .hwp-drive-pick', { timeout: 20000 })
+    // 고르기는 문서함 맨 위에서 시작한다 — 공용폴더로 들어가야 문서가 보인다.
+    await page.locator('.hwp-modal-layer .hwp-drive-pick__row', { hasText: '공용폴더' }).first().click()
+    await page.waitForTimeout(800)
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('.hwp-modal-layer .hwp-drive-pick__name')].some((n) => /\.docx$/i.test(n.textContent || '')),
+      { timeout: 20000 },
+    ).catch(() => {})
+    const pickNames = await page.locator('.hwp-modal-layer .hwp-drive-pick__name').allInnerTexts()
+    check('버전 비교의 드라이브 고르기에도 .docx 가 보인다', pickNames.some((n) => /\.docx$/i.test(n)), pickNames.join(' / ').slice(0, 80))
+    // 그 .docx 를 실제로 골라 현재 문서와 비교한다(Word 글자 추출 경로 확인)
+    await page.locator('.hwp-modal-layer .hwp-drive-pick__row', { hasText: /연구계획서_초안\.docx/ }).first().click()
+    await page.waitForSelector('.hwp-modal-layer', { state: 'detached', timeout: 30000 }).catch(() => {})
+    await page.locator('.hwp-diff__row').nth(1).locator('button', { hasText: '현재 문서' }).click()
+    await page.locator('.hwp-diff button', { hasText: '비교하기' }).click()
+    await page.waitForFunction(
+      () => /추가 \d+줄|두 문서의 글자가 같습니다|비교하지 못했습니다/.test(
+        document.querySelector('.hwp-diff__status')?.textContent || '',
+      ),
+      { timeout: 60000 },
+    )
+    const diffStatus = await page.locator('.hwp-diff__status').innerText()
+    check('고른 .docx 와 현재 문서를 실제로 비교한다', /추가|같습니다|삭제/.test(diffStatus) && !/못했습니다/.test(diffStatus), diffStatus)
+    await page.locator('.hwp-sheet__close').first().click().catch(() => {})
+
     check('페이지 오류 없음', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | '))
     void existsSync
     await context.close()
