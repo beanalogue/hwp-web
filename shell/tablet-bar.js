@@ -68,6 +68,16 @@ function isPhone() {
   return window.matchMedia(`(max-width: ${PHONE_MAX}px)`).matches
 }
 
+/**
+ * 편집기 크롬을 접어 둘 화면인가 — 세로로 긴 휴대폰(≤640px)이거나, 가로로 든 휴대폰처럼
+ * 세로가 짧은 화면. 태블릿·데스크톱은 해당하지 않는다.
+ */
+function isCompactViewport() {
+  return window.matchMedia(
+    `(max-width: ${PHONE_MAX}px), (max-height: 520px) and (pointer: coarse)`,
+  ).matches
+}
+
 function studio() {
   return window.rhwpStudio || null
 }
@@ -1132,7 +1142,7 @@ function simpleChromeEnabled() {
   } catch {
     /* ignore */
   }
-  return isPhone()
+  return isCompactViewport()
 }
 
 function isSimple() {
@@ -1225,7 +1235,7 @@ function mount() {
   setSimple(simpleChromeEnabled())
   installPinchZoom()
   window.addEventListener('resize', () => {
-    if (!isPhone()) document.documentElement.classList.remove('hwp-simple')
+    if (!isCompactViewport()) document.documentElement.classList.remove('hwp-simple')
   })
 }
 
