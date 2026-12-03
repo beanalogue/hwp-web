@@ -104,7 +104,7 @@ async function main() {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '교정된 본문입니다.' }] } }] }),
+        body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '교정된 본문입니다.\n둘째 줄입니다.' }] } }] }),
       })
     })
 
@@ -227,6 +227,31 @@ async function main() {
       `${rawText.length}자, 표 ${(xml.match(/<w:tbl>/g) || []).length}개`)
     check('표에 글자가 남아 있다', /알코올|임상전문가|의견/.test(rawText), rawText.replace(/\s+/g, ' ').slice(0, 70))
 
+    // ── 저장 시트에서도 Word(.docx) 로 드라이브에 저장 ─────
+    await page.locator('#hwp-file-bar .hwp-file-bar__menu').click()
+    await page.waitForSelector('.hwp-sheet .hwp-menu', { timeout: 10000 })
+    await page.locator('.hwp-sheet .hwp-menu__item[data-item="drive-save"]').click()
+    await page.waitForSelector('.hwp-sheet select.hwp-input', { timeout: 15000 })
+    const formatOptions = await page.locator('.hwp-sheet select.hwp-input option').allInnerTexts()
+    check('드라이브 저장 시트 형식에 Word(.docx) 가 있다', formatOptions.some((t) => /Word \(\.docx\)/.test(t)), formatOptions.join(' / '))
+    await page.locator('.hwp-sheet select.hwp-input').selectOption('docx')
+    const driveDocxName = `드라이브_워드저장_시험_${Date.now()}`
+    await page.fill('.hwp-sheet input.hwp-input', driveDocxName)
+    await page.locator('.hwp-sheet button', { hasText: '새 파일로 저장' }).click()
+    await page.waitForFunction(
+      () => /저장했습니다/.test(document.querySelector('.hwp-sheet')?.textContent || ''),
+      { timeout: 120000 },
+    )
+    const uploadedDocx = [...mock.files.values()].find((f) => f.name === `${driveDocxName}.docx`)
+    check('저장 시트의 Word(.docx) 형식으로 드라이브에 올린다', Boolean(uploadedDocx), uploadedDocx ? `${uploadedDocx.name} ${uploadedDocx.bytes.length}B` : 'not found')
+    if (uploadedDocx) {
+      const zip2 = await JSZip.loadAsync(uploadedDocx.bytes)
+      const { value: upText } = await mammoth.extractRawText({ buffer: uploadedDocx.bytes })
+      check('드라이브에 올린 .docx 도 본문이 살아 있다', Boolean(zip2.file('word/document.xml')) && upText.length > 100, `${upText.length}자`)
+      mock.files.delete(uploadedDocx.id)
+    }
+    await page.locator('.hwp-sheet button', { hasText: '확인' }).click().catch(() => {})
+
     // ── ④ 스파크 AI (BYOK) ───────────────────────────────
     await page.locator('#hwp-file-bar .hwp-file-bar__menu').click()
     await page.waitForSelector('.hwp-sheet .hwp-menu', { timeout: 10000 })
@@ -245,9 +270,9 @@ async function main() {
     const sourceLength = await page.evaluate(() => document.querySelector('.hwp-ai__text').value.length)
     check('전체 문서 글자를 불러온다', sourceLength > 100, `${sourceLength}자`)
     await page.locator('.hwp-ai__task', { hasText: '맞춤법·문맥 교정' }).click()
-    await page.waitForFunction(() => (document.querySelector('.hwp-ai__result')?.value || '') === '교정된 본문입니다.', { timeout: 30000 })
+    await page.waitForFunction(() => (document.querySelector('.hwp-ai__result')?.value || '') === '교정된 본문입니다.\n둘째 줄입니다.', { timeout: 30000 })
     const resultValue = await page.evaluate(() => document.querySelector('.hwp-ai__result').value)
-    check('AI 결과가 결과 칸에 나온다', resultValue === '교정된 본문입니다.', resultValue)
+    check('AI 결과가 결과 칸에 나온다', resultValue === '교정된 본문입니다.\n둘째 줄입니다.', resultValue)
     const sentBody = JSON.parse(aiRequestBody || '{}')
     check('요청에 서비스(모델)·지시문·본문이 실린다',
       String(sentBody.systemInstruction?.parts?.[0]?.text || '').includes('교정') &&
@@ -265,7 +290,7 @@ async function main() {
     const insertMessage = await page.locator('#hwp-file-bar .hwp-file-bar__message').innerText()
     check('AI 결과를 커서 위치에 삽입한다', /넣었습니다/.test(insertMessage), insertMessage)
     const docText = await page.evaluate(() => window.rhwpStudio.host.text())
-    check('삽입한 결과가 문서 글자에 들어갔다', docText.includes('교정된 본문입니다.'), docText.slice(-80))
+    check('삽입한 결과가 문서 글자에 들어갔다', docText.includes('교정된 본문입니다.') && docText.includes('둘째 줄입니다.'), JSON.stringify(docText.slice(-80)))
 
     check('페이지 오류 없음', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | '))
     void existsSync

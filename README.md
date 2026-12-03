@@ -130,6 +130,9 @@ BASE_URL=https://beanalogue.github.io/hwp-web/ node tests/tools-e2e.mjs   # 배�
 # 추가 4종: 드라이브 .docx · 상태 배지 · Word(.docx) 내보내기 · 스파크 AI(가짜 AI 응답)
 node tests/features4-e2e.mjs
 
+# 같은 4종을 배포본·실제 문서함으로(시험용 .docx 를 개인_test 에 올렸다가 휴지통으로)
+node tests/live-features.mjs
+
 # HWPX → Word 변환만 따로(만든 .docx 를 mammoth 로 되읽어 표·글자 확인)
 node tests/docx-export.mjs
 
