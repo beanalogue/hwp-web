@@ -983,3 +983,211 @@
     margin-left: 6px;
   }
 }
+
+/* ─── S&R Lab 브랜드 ───────────────────────────────────── */
+
+/* 로고는 딥 슬레이트 틸 잉크라 어두운 테마에서도 보이게 아이보리 원 위에 얹는다. */
+.hwp-file-bar__mark {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  padding: 2px;
+  border-radius: 50%;
+  background: #f4f3ee;
+  object-fit: contain;
+}
+
+.hwp-file-bar__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #182c2e;
+}
+
+.hwp-file-bar__word {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #182c2e;
+}
+
+:root[data-theme-effective='dark'] .hwp-file-bar__word {
+  color: #f4f3ee;
+}
+
+/* 로그인 시트 히어로 */
+.hwp-brandhero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 0 14px;
+  border-radius: 14px;
+  background: #f4f3ee;
+  margin-bottom: 10px;
+}
+
+:root[data-theme-effective='dark'] .hwp-brandhero {
+  background: #21383a;
+}
+
+.hwp-brandhero__logo {
+  width: 64px;
+  height: 64px;
+}
+
+.hwp-brandhero__name {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #182c2e;
+}
+
+:root[data-theme-effective='dark'] .hwp-brandhero__name {
+  color: #f4f3ee;
+}
+
+.hwp-brandhero__sub {
+  font-size: 12px;
+  color: #5a6b6c;
+}
+
+:root[data-theme-effective='dark'] .hwp-brandhero__sub {
+  color: #a9b8b7;
+}
+
+/* 새 문서 서식 목록 */
+.hwp-templates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hwp-template {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border, #c0c0c0);
+  border-radius: 12px;
+  background: var(--ui-surface-raised, #fafafa);
+  color: var(--ui-text, #333333);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.hwp-template:hover {
+  background: var(--ui-hover, #e0e0e0);
+}
+
+.hwp-template__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  background: #182c2e;
+  color: #f4f3ee;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.hwp-template__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hwp-template__label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hwp-template__hint {
+  font-size: 12px;
+  color: var(--ui-text-muted, #777777);
+}
+
+/* 마지막 작업 이어쓰기 */
+.hwp-resume__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hwp-resume__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border-subtle, #ececec);
+  border-radius: 10px;
+  background: var(--ui-surface-raised, #fafafa);
+  color: var(--ui-text, #333333);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hwp-resume__item:hover {
+  background: var(--ui-hover, #e0e0e0);
+}
+
+.hwp-resume__name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hwp-resume__meta {
+  font-size: 11px;
+  color: var(--ui-text-muted, #777777);
+}
+
+/* 관리자 계정 관리 — 상태와 동작 버튼 */
+.hwp-user__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.hwp-user.is-disabled .hwp-user__id,
+.hwp-user.is-disabled .hwp-user__name {
+  color: var(--ui-text-muted, #999999);
+  text-decoration: line-through;
+}
+
+.hwp-link--danger {
+  color: #b3261e;
+}
+
+@media (max-width: 640px) {
+  /* 휴대폰에서는 로고만 남기고 글자는 숨긴다 — 49px 한 줄 유지 */
+  .hwp-file-bar__word {
+    display: none;
+  }
+
+  .hwp-file-bar__brand {
+    display: inline-flex;
+    padding: 0;
+  }
+
+  .hwp-user {
+    flex-wrap: wrap;
+  }
+
+  .hwp-user__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
