@@ -105,7 +105,7 @@
 
 .hwp-file-bar__icon {
   flex: 0 0 auto;
-  display: none;
+  display: inline-flex; /* ☰ 메뉴는 넓은 화면에서도 쓴다(서명·문구·설정이 여기에 있다) */
   width: 40px;
   height: 40px;
   align-items: center;
@@ -874,10 +874,6 @@
 
   .hwp-file-bar__brand {
     display: none;
-  }
-
-  .hwp-file-bar__icon {
-    display: inline-flex;
   }
 
   .hwp-file-bar__doc {
