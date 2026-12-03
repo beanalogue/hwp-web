@@ -2324,7 +2324,10 @@ function drawSeal(canvas, { name = '', org = '', shape = 'circle', color = SEAL_
     chars.forEach((char, index) => {
       const column = Math.floor(index / rows)
       const row = index % rows
-      ctx.fillText(char, innerPad + inner - cellW * (column + 0.5), innerPad + cellH * (row + 0.5))
+      // 칸이 덜 찬 열은 세로 가운데로 모은다(3글자 사각 도장이 한쪽으로 쏠려 보이지 않게)
+      const inColumn = Math.min(rows, chars.length - column * rows)
+      const offset = (rows - inColumn) / 2
+      ctx.fillText(char, innerPad + inner - cellW * (column + 0.5), innerPad + cellH * (row + offset + 0.5))
     })
     if (orgText) {
       drawFittedText(ctx, orgText, size / 2, innerPad + inner - size * 0.005, inner * 0.94, size * 0.052)
