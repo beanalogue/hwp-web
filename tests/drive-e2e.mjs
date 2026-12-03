@@ -663,6 +663,23 @@ async function main() {
       () => getComputedStyle(document.getElementById('menu-bar')).display !== 'none',
     )
     check('태블릿: 편집기 메뉴가 그대로 보인다', tabletMenu === true)
+    const tabletBarBox = await tablet.locator('#hwp-file-bar').boundingBox()
+    const tabletOverflow = await tablet.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    check(
+      '태블릿: 파일 바가 한 줄에 들어가고 ☰ 메뉴 버튼도 있다',
+      tabletBarBox && tabletBarBox.height <= 64 && tabletOverflow <= 0 &&
+        (await tablet.locator('#hwp-file-bar .hwp-file-bar__menu').isVisible()),
+      JSON.stringify(tabletBarBox),
+    )
+    await tablet.locator('#hwp-file-bar .hwp-file-bar__menu').click()
+    await tablet.waitForSelector('.hwp-sheet .hwp-menu', { timeout: 10000 })
+    const tabletMenuText = (await sheetText(tablet)).replace(/\s+/g, ' ')
+    check(
+      '태블릿: ☰ 시트에서 손서명·문구·PDF를 연다',
+      ['손서명 넣기', '자주 쓰는 문구 넣기', 'PDF로 저장'].every((t) => tabletMenuText.includes(t)),
+      tabletMenuText.slice(0, 100),
+    )
+    await closeSheet(tablet)
     await tablet.screenshot({ path: join(OUT, 'tablet-10-empty.png') })
     report.screenshots.push('tablet-10-empty.png')
 
