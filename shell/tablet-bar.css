@@ -363,10 +363,16 @@
 }
 
 .hwp-btn--primary {
-  border-color: var(--ui-menu-open-border, #4c73d5);
-  background: var(--ui-menu-open, #3e62bb);
-  color: #ffffff;
+  /* S&R Lab — 시트의 주 동작은 딥 슬레이트 틸 */
+  border-color: #182c2e;
+  background: #182c2e;
+  color: #f4f3ee;
   font-weight: 600;
+}
+
+.hwp-btn--primary:hover:not(:disabled) {
+  background: #24484b;
+  border-color: #24484b;
 }
 
 .hwp-btn--block {
