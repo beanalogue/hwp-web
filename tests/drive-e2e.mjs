@@ -687,7 +687,13 @@ async function main() {
     await tablet.screenshot({ path: join(OUT, 'tablet-11-drive.png') })
     report.screenshots.push('tablet-11-drive.png')
     await rowByName(tablet, '공용폴더').locator('.hwp-file__open').click()
-    await tablet.waitForTimeout(1500)
+    await tablet
+      .waitForFunction(
+        () => [...document.querySelectorAll('.hwp-sheet .hwp-file__name')].some((n) => /\.hwpx?$/.test(n.textContent || '')),
+        { timeout: 60000 },
+      )
+      .catch(() => {})
+    await tablet.waitForTimeout(500)
     await tablet.screenshot({ path: join(OUT, 'tablet-12-shared.png') })
     report.screenshots.push('tablet-12-shared.png')
     await tablet.locator('.hwp-sheet .hwp-file__open', { hasText: targetName }).first().click()
