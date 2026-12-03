@@ -571,6 +571,9 @@ function openMenuSheet() {
     item('드라이브에 저장', drive.currentUser() ? '덮어쓰기·새 파일' : '로그인 필요', () =>
       saveToDrive(), 'drive-save'),
     el('div', { class: 'hwp-menu__sep' }),
+    item('📄 PDF 작업실', '합치기·나누기·PDF↔Word·OCR (새 창)', () =>
+      window.open('https://beanalogue.github.io/pdf-lab/', '_blank', 'noopener'), 'pdf-lab'),
+    el('div', { class: 'hwp-menu__sep' }),
     item('화면 맞춤', `지금 ${zoomPercent()}%`, () => {
       runCommand('view:zoom-fit-width')
       say('폭에 맞췄습니다.')
