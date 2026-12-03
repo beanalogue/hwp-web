@@ -3375,6 +3375,47 @@ const PATCHES = {
       "        showToast({ message: payload.recovery === 'succeeded'",
     ].join('\n'),
   },
+  // 이 앱의 파일 바가 드라이브 문서를 열고, 편집한 문서의 바이트를 드라이브로 올린다.
+  // 스튜디오는 이런 통로를 embed 프로파일(iframe 호스트)에만 두고 full 프로파일에는
+  // 두지 않는다. 여기서는 같은 페이지 안의 껍데기(shell/tablet-bar.js)가 호스트이므로
+  // 창에 바이트 입출구와 상태·배율 조회만 더한다 — 저장·열기의 다른 경로는 그대로 둔다.
+  'studio-host-bridge': {
+    file: /[\\/]rhwp-studio[\\/]src[\\/]main\.ts$/,
+    find: [
+      '(window as any).rhwpStudio = {',
+      '  notifySaved: (fileName?: string) => completeHostSave(fileName),',
+    ].join('\n'),
+    replace: [
+      '(window as any).rhwpStudio = {',
+      '  notifySaved: (fileName?: string) => completeHostSave(fileName),',
+      '  host: {',
+      '    openBytes: (',
+      '      bytes: Uint8Array | ArrayLike<number>,',
+      '      fileName: string,',
+      '      options?: { skipUnsavedGuard?: boolean },',
+      '    ) => {',
+      '      eventBus.emit(\'open-document-bytes\', {',
+      '        bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes),',
+      '        fileName,',
+      '        fileHandle: null,',
+      '        skipUnsavedGuard: options?.skipUnsavedGuard === true,',
+      '      });',
+      '    },',
+      '    exportBytes: (format: string): Uint8Array =>',
+      "      format === 'hwpx' ? wasm.exportHwpx() : format === 'hml' ? wasm.exportHml() : wasm.exportHwp(),",
+      '    state: () => ({',
+      '      fileName: wasm.fileName,',
+      '      pageCount: wasm.pageCount,',
+      '      dirty: documentState.isDirty(),',
+      '      passwordProtected: wasm.requiresPasswordForSave,',
+      '    }),',
+      '    zoom: {',
+      '      get: () => canvasView?.getViewportManager().getZoom() ?? 1,',
+      '      set: (value: number) => canvasView?.getViewportManager().setZoom(value),',
+      '    },',
+      '  },',
+    ].join('\n'),
+  },
   'studio-plugin-tx-noop': {
     file: /[\\/]rhwp-studio[\\/]src[\\/]plugin[\\/]host\.ts$/,
     find: [
@@ -3520,6 +3561,7 @@ export const STUDIO_PATCHES = /** @type {const} */ ([
   'studio-macro-record-mouse',
   'studio-macro-error-toast',
   'studio-plugin-tx-noop',
+  'studio-host-bridge',
 ])
 
 /** Whether a patch is written against this file. */

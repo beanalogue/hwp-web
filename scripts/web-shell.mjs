@@ -11,7 +11,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const SHELL_FILES = ['tablet-bar.js', 'tablet-bar.css']
+const SHELL_FILES = ['tablet-bar.js', 'tablet-bar.css', 'drive.js']
 
 export function webShellPlugin({ base = '/' } = {}) {
   const prefix = base.endsWith('/') ? base : `${base}/`
