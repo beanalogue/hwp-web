@@ -1,0 +1,30 @@
+{
+  "name": "HWP 웹 편집기",
+  "short_name": "HWP",
+  "description": "브라우저에서 HWP/HWPX 문서를 열고 고치는 웹 편집기",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/hwp-web/",
+  "scope": "/hwp-web/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#2b6cb0",
+  "background_color": "#ffffff",
+  "icons": [
+    { "src": "/hwp-web/icons/icon-128.png", "sizes": "128x128", "type": "image/png" },
+    { "src": "/hwp-web/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/hwp-web/icons/icon-256.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "/hwp-web/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/hwp-web/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "file_handlers": [
+    {
+      "action": "/hwp-web/",
+      "accept": {
+        "application/x-hwp": [".hwp"],
+        "application/hwp+zip": [".hwpx"],
+        "text/xml": [".hml"]
+      }
+    }
+  ]
+}

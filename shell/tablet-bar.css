@@ -1,0 +1,95 @@
+/*
+ * 상단 파일 바 — HWP 웹 편집기의 얇은 껍데기.
+ * 색은 편집기 자신의 테마 토큰(--ui-*)을 그대로 써서 밝게/어둡게 테마를 따라간다.
+ */
+#studio-root > .hwp-file-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 5px 10px;
+  background: var(--ui-surface, #ffffff);
+  border-bottom: 1px solid var(--ui-border, #c0c0c0);
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+.hwp-file-bar__brand {
+  flex: 0 0 auto;
+  margin-right: 4px;
+  padding: 0 6px 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ui-menu-open, #3e62bb);
+  user-select: none;
+}
+
+.hwp-file-bar__button {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-border, #c0c0c0);
+  border-radius: 6px;
+  background: var(--ui-surface-raised, #fafafa);
+  color: var(--ui-text, #333333);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.hwp-file-bar__button.is-primary {
+  border-color: var(--ui-menu-open-border, #4c73d5);
+  color: var(--ui-menu-open, #3e62bb);
+  font-weight: 600;
+}
+
+.hwp-file-bar__button:hover:not(:disabled) {
+  background: var(--ui-hover, #e0e0e0);
+}
+
+.hwp-file-bar__button:active:not(:disabled) {
+  background: var(--ui-active, #c8c8c8);
+}
+
+.hwp-file-bar__button:focus-visible {
+  outline: 2px solid var(--focus-ring, #4a90d9);
+  outline-offset: 1px;
+}
+
+.hwp-file-bar__button:disabled {
+  color: var(--ui-text-disabled, #aaaaaa);
+  background: transparent;
+  border-color: var(--ui-border-subtle, #d8d8d8);
+  cursor: default;
+}
+
+.hwp-file-bar__message {
+  flex: 0 0 auto;
+  padding-left: 6px;
+  font-size: 12px;
+  color: var(--ui-text-muted, #666666);
+}
+
+/* 모바일: 손가락에 맞춰 조금 크게, 좌우 여백은 줄인다 */
+@media (max-width: 767px) {
+  #studio-root > .hwp-file-bar {
+    min-height: 52px;
+    padding: 6px;
+    gap: 5px;
+  }
+  .hwp-file-bar__button {
+    min-height: 40px;
+    padding: 0 11px;
+    font-size: 13px;
+  }
+  .hwp-file-bar__brand {
+    display: none;
+  }
+}
