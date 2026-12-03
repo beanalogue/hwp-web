@@ -18,6 +18,8 @@ const APP = resolve(new URL('..', import.meta.url).pathname)
 const DIST = join(APP, 'dist')
 const BASE = '/hwp-web/'
 const PORT = Number(process.env.PORT || 8791)
+// set BASE_URL to run the same checks against the deployed site (e.g. https://beanalogue.github.io/hwp-web/)
+const REMOTE = process.env.BASE_URL ? process.env.BASE_URL.replace(/\/?$/, '/') : null
 const OUT = join(APP, 'artifacts')
 const SAMPLE = process.env.SAMPLE || '/workspace/documents/lim-alcohol-cp/임상전문가_자문의견서_권찬영.hwp'
 
@@ -110,7 +112,8 @@ async function saveViaBar(page, commandId, outPath) {
 
 async function main() {
   await mkdir(OUT, { recursive: true })
-  const server = await serve()
+  const server = REMOTE ? null : await serve()
+  const pageUrl = REMOTE || `http://127.0.0.1:${PORT}${BASE}`
   const browser = await chromium.launch({
     executablePath: process.env.CHROME || `${process.env.HOME}/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome`,
     headless: !process.argv.includes('--headful'),
@@ -174,7 +177,7 @@ async function main() {
     page.on('download', (download) => report.downloads.push(download))
 
     const started = Date.now()
-    await page.goto(`http://127.0.0.1:${PORT}${BASE}`, { waitUntil: 'load', timeout: 120000 })
+    await page.goto(pageUrl, { waitUntil: 'load', timeout: 120000 })
     await page.waitForSelector('#hwp-file-bar', { timeout: 60000 })
     check('상단 파일 바가 그려진다', true, `${Date.now() - started}ms`)
     const barText = await page.locator('#hwp-file-bar').innerText()
@@ -190,12 +193,18 @@ async function main() {
       { timeout: 120000 },
     )
     // the blank document must be up before a file can replace it (the editor ignores an
-    // open request that arrives mid-boot)
+    // open request that arrives mid-boot). The status bar's page counter is static markup, so
+    // readiness comes from the registry: 저장 is enabled only once a document is loaded.
     await page.waitForFunction(
-      () => /\d+\s*\/\s*\d+/.test(document.getElementById('status-bar')?.textContent || ''),
+      () => window.rhwpStudio?.automation?.isEnabled('file:save') === true,
       { timeout: 120000 },
     )
     check('편집기 자동화 표면(커맨드 레지스트리) 준비', true)
+
+    // ── 새 문서 ──
+    await page.locator('#hwp-file-bar button[data-cmd="file:new-doc"]').click()
+    await page.waitForTimeout(2000)
+    check('새 문서 버튼 → 빈 문서', (await page.title()).startsWith('새 문서'), await page.title())
     await page.screenshot({ path: join(OUT, 'tablet-01-empty.png'), fullPage: false })
 
     // ── open a real HWP through the editor's file input ──
@@ -301,6 +310,13 @@ async function main() {
       }
     }
 
+    // ── open the saved HWPX too ──
+    await page.setInputFiles('#file-input', join(OUT, 'saved.hwpx'))
+    await page.waitForFunction(() => document.title.includes('saved'), { timeout: 60000 }).catch(() => {})
+    await page.waitForTimeout(3000)
+    const hwpxStatus = (await page.locator('#status-bar').innerText()).replace(/\s+/g, ' ')
+    check('저장한 HWPX 다시 열기', /3\s*\/\s*3/.test(hwpxStatus) || hwpxStatus.includes('saved.hwpx'), hwpxStatus.slice(0, 120))
+
     // ── re-open the saved HWP: the bytes we wrote are readable by the same engine ──
     await page.setInputFiles('#file-input', join(OUT, 'saved.hwp'))
     await page
@@ -336,10 +352,10 @@ async function main() {
     phone.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(`phone: ${message.text()}`)
     })
-    await phone.goto(`http://127.0.0.1:${PORT}${BASE}`, { waitUntil: 'load', timeout: 120000 })
+    await phone.goto(pageUrl, { waitUntil: 'load', timeout: 120000 })
     await phone.waitForSelector('#hwp-file-bar', { timeout: 60000 })
     await phone.waitForFunction(
-      () => /\d+\s*\/\s*\d+/.test(document.getElementById('status-bar')?.textContent || ''),
+      () => window.rhwpStudio?.automation?.isEnabled('file:save') === true,
       { timeout: 120000 },
     )
     await phone.setInputFiles('#file-input', SAMPLE)
@@ -357,10 +373,10 @@ async function main() {
     await phone.close()
     const desktopContext = await newContext({ width: 1440, height: 900 })
     const desktop = await desktopContext.newPage()
-    await desktop.goto(`http://127.0.0.1:${PORT}${BASE}`, { waitUntil: 'load', timeout: 120000 })
+    await desktop.goto(pageUrl, { waitUntil: 'load', timeout: 120000 })
     await desktop.waitForSelector('#hwp-file-bar', { timeout: 60000 })
     await desktop.waitForFunction(
-      () => /\d+\s*\/\s*\d+/.test(document.getElementById('status-bar')?.textContent || ''),
+      () => window.rhwpStudio?.automation?.isEnabled('file:save') === true,
       { timeout: 120000 },
     )
     await desktop.setInputFiles('#file-input', SAMPLE)
@@ -376,7 +392,7 @@ async function main() {
     check('콘솔 에러 없음', relevant.length === 0, relevant.slice(0, 5).join(' | '))
   } finally {
     await browser.close()
-    server.close()
+    server?.close()
     await writeFile(join(OUT, 'report.json'), JSON.stringify(report.checks, null, 2))
     const failed = report.checks.filter((c) => !c.ok)
     console.log(`\n${report.checks.length - failed.length}/${report.checks.length} checks passed`)

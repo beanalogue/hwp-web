@@ -34,6 +34,21 @@ function automation() {
   return api && typeof api.execute === 'function' ? api : null
 }
 
+/**
+ * The command registry answers before the WASM engine is up, and a document command run then
+ * fails inside the editor. Wait until a document actually exists — the status bar's page counter
+ * is static markup ("1 / 1 쪽"), so readiness is read from the registry instead: 저장 is enabled
+ * only when the editor holds a document, which happens once the engine has loaded one.
+ */
+function editorReady(api) {
+  if (!document.querySelector('#scroll-content canvas')) return false
+  try {
+    return api.isEnabled('file:save') !== false
+  } catch {
+    return true
+  }
+}
+
 function buildBar(api) {
   const bar = document.createElement('div')
   bar.id = 'hwp-file-bar'
@@ -66,12 +81,15 @@ function buildBar(api) {
   bar.append(message)
 
   const refresh = () => {
+    const ready = editorReady(api)
     for (const [id, button] of buttons) {
-      let enabled = true
-      try {
-        enabled = api.isEnabled(id) !== false
-      } catch {
-        enabled = true
+      let enabled = ready
+      if (enabled) {
+        try {
+          enabled = api.isEnabled(id) !== false
+        } catch {
+          enabled = true
+        }
       }
       button.disabled = !enabled
     }
@@ -91,6 +109,11 @@ function buildBar(api) {
   function run(apiRef, id, button) {
     message.textContent = ''
     button.blur()
+    if (!editorReady(apiRef)) {
+      say(PENDING_TEXT)
+      refresh()
+      return
+    }
     try {
       const result = apiRef.execute(id, undefined, { allowDialog: true })
       if (result && result.ok === false) {

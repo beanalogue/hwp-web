@@ -54,12 +54,17 @@ npm run serve      # dist/ 를 http://127.0.0.1:8791/hwp-web/ 로 서빙
 (`.cache/rhwp`, 엔진이 지정한 커밋과 일치하는지 확인) 이음오피스의 소스 패치를 적용합니다.
 패치가 더 이상 맞지 않으면 빌드가 그 자리에서 실패합니다.
 
-검증 스크립트는 헤드리스 Chromium으로 실제 HWP 파일을 열고, 편집하고, HWP/HWPX로 저장한 뒤
-다시 여는 것까지 확인합니다.
+검증 스크립트는 헤드리스 Chromium으로 실제 HWP 파일(`임상전문가_자문의견서_권찬영.hwp`)을 열어
+3쪽 렌더링·본문 입력·HWP/HWPX 저장·저장본 재열기·휴대폰/태블릿/데스크톱 레이아웃·콘솔 에러까지
+17개 항목을 확인합니다. 배포 후에는 같은 스크립트를 라이브 URL로 돌립니다.
 
 ```bash
-node tests/local-e2e.mjs
+node tests/local-e2e.mjs                                   # dist/ 로컬
+BASE_URL=https://beanalogue.github.io/hwp-web/ node tests/local-e2e.mjs   # 배포본
 ```
+
+파일을 고치지 않고 코드로만 확인하려면 저장 결과물에 대해 rhwp CLI(0.8.7)로 교차 검증할 수 있습니다:
+`rhwp explain saved.hwp` → 원본과 같은 "HWP5, 3쪽, 문단 18개, 표 3개(7×12, 병합 셀)".
 
 ## 라이선스
 
