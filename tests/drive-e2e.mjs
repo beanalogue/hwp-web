@@ -335,13 +335,19 @@ async function main() {
     await phone.screenshot({ path: join(OUT, 'phone-12b-search.png') })
     report.screenshots.push('phone-12b-search.png')
     // 권한 밖(관리자 개인 폴더) 문서는 검색에도 나오지 않는다
-    await phone.fill('.hwp-sheet .hwp-drive__search', '기본기입')
-    await phone.waitForTimeout(2500)
-    const forbiddenSearch = (await sheetText(phone)).replace(/\s+/g, ' ')
+    await phone.fill('.hwp-sheet .hwp-drive__search', '전문가활용비')
+    await phone
+      .waitForFunction(
+        () => !/찾는 중/.test(document.querySelector('.hwp-sheet')?.textContent || ''),
+        { timeout: 30000 },
+      )
+      .catch(() => {})
+    await phone.waitForTimeout(800)
+    const forbiddenNames = await phone.locator('.hwp-sheet .hwp-file__name').allInnerTexts()
     check(
       '검색에도 다른 계정 개인 폴더 문서는 나오지 않는다',
-      !/기본기입/.test(forbiddenSearch) || /문서가 없습니다/.test(forbiddenSearch),
-      forbiddenSearch.slice(0, 120),
+      !forbiddenNames.some((name) => /전문가활용비|첨부파일 2/.test(name)),
+      forbiddenNames.join(' / ') || '(0건)',
     )
     await phone.fill('.hwp-sheet .hwp-drive__search', '')
     await phone.waitForTimeout(800)
