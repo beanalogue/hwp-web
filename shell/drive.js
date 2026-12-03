@@ -3,7 +3,10 @@
  *
  * 통신은 CORS 프리플라이트가 없는 POST(text/plain) + JSON 한 덩어리다. 서버는 GAS 웹앱이라
  * Access-Control-Allow-Origin: * 로 답하므로 정적 사이트(GitHub Pages)에서 그대로 읽힌다.
- * 로그인 토큰과 사용자 정보는 localStorage에 두어 앱을 다시 열어도 로그인 상태가 남는다.
+ *
+ * 로그인 토큰은 두 곳에 나눠 둔다.
+ *  - "로그인 유지"를 켜면 localStorage — 창을 닫아도 30일 남는다(개인 기기).
+ *  - 끄면 sessionStorage — 탭/브라우저를 닫으면 자동 로그아웃된다(공용 태블릿).
  */
 
 /** 배포한 Apps Script 웹앱 주소. 설정에서 바꾸면 이 기기에서만 그 주소를 쓴다. */
@@ -12,6 +15,9 @@ export const BUILTIN_ENDPOINT =
 
 const ENDPOINT_KEY = 'hwp-web:drive:endpoint'
 const SESSION_KEY = 'hwp-web:drive:session'
+const REMEMBER_KEY = 'hwp-web:drive:remember'
+const RECENT_KEY = 'hwp-web:drive:recent'
+const RECENT_MAX = 5
 const REQUEST_TIMEOUT_MS = 90000
 
 export class DriveError extends Error {
@@ -55,9 +61,11 @@ export function setEndpoint(url) {
   }
 }
 
-export function session() {
+// ── 세션 저장소 (기억하기 / 이 탭에서만) ──────────────────
+
+function readRaw(storage) {
   try {
-    const raw = localStorage.getItem(SESSION_KEY)
+    const raw = storage.getItem(SESSION_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
     if (!parsed || !parsed.token) return null
@@ -67,10 +75,53 @@ export function session() {
   }
 }
 
-function saveSession(value) {
+/** 이 탭에만 둔 세션이 먼저, 없으면 기억해 둔 세션. */
+export function session() {
   try {
-    if (!value) localStorage.removeItem(SESSION_KEY)
-    else localStorage.setItem(SESSION_KEY, JSON.stringify(value))
+    const tab = readRaw(sessionStorage)
+    if (tab) return { ...tab, remembered: false }
+  } catch {
+    /* ignore */
+  }
+  const saved = readRaw(localStorage)
+  return saved ? { ...saved, remembered: true } : null
+}
+
+function saveSession(value, remember) {
+  try {
+    if (!value) {
+      localStorage.removeItem(SESSION_KEY)
+      sessionStorage.removeItem(SESSION_KEY)
+      return
+    }
+    const raw = JSON.stringify(value)
+    if (remember) {
+      localStorage.setItem(SESSION_KEY, raw)
+      sessionStorage.removeItem(SESSION_KEY)
+    } else {
+      sessionStorage.setItem(SESSION_KEY, raw)
+      localStorage.removeItem(SESSION_KEY)
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** "로그인 유지" 기본값 — 마지막 선택을 기억하고, 처음이면 켜 둔다(예전 동작 그대로). */
+export function rememberDefault() {
+  try {
+    const saved = localStorage.getItem(REMEMBER_KEY)
+    if (saved === '0') return false
+    if (saved === '1') return true
+  } catch {
+    /* ignore */
+  }
+  return true
+}
+
+export function setRememberDefault(value) {
+  try {
+    localStorage.setItem(REMEMBER_KEY, value ? '1' : '0')
   } catch {
     /* ignore */
   }
@@ -84,6 +135,53 @@ export function currentUser() {
   const active = session()
   return active ? active.user || null : null
 }
+
+/** 지금 로그인이 이 탭에만 있는가(닫으면 자동 로그아웃). */
+export function sessionIsTabOnly() {
+  const active = session()
+  return Boolean(active && active.remembered === false)
+}
+
+// ── 최근 연 문서 (이 기기) ────────────────────────────────
+
+export function recentFiles() {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY)
+    if (!raw) return []
+    const list = JSON.parse(raw)
+    return Array.isArray(list) ? list.filter((item) => item && item.id && item.name).slice(0, RECENT_MAX) : []
+  } catch {
+    return []
+  }
+}
+
+export function rememberRecent(file, folderId) {
+  if (!file || !file.id) return
+  try {
+    const item = {
+      id: file.id,
+      name: file.name || '문서',
+      folderId: folderId || file.folderId || '',
+      at: new Date().toISOString(),
+    }
+    const list = recentFiles().filter((entry) => entry.id !== item.id)
+    list.unshift(item)
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX)))
+  } catch {
+    /* ignore */
+  }
+}
+
+export function forgetRecent(fileId) {
+  try {
+    const list = recentFiles().filter((entry) => entry.id !== fileId)
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list))
+  } catch {
+    /* ignore */
+  }
+}
+
+// ── 요청 ─────────────────════════════════════════════════
 
 async function call(action, payload = {}, options = {}) {
   const url = endpoint()
@@ -134,14 +232,25 @@ export async function ping() {
   return call('ping', {}, { token: '' })
 }
 
-export async function login(id, pw) {
+/**
+ * @param {string} id
+ * @param {string} pw
+ * @param {boolean} [remember] true면 localStorage(30일), false면 sessionStorage(탭을 닫으면 로그아웃)
+ */
+export async function login(id, pw, remember = rememberDefault()) {
   const result = await call('login', { id, pw }, { token: '' })
-  saveSession({
-    token: result.token,
-    user: result.user,
-    folder: result.folder,
-    expiresAt: result.expiresAt,
-  })
+  setRememberDefault(Boolean(remember))
+  saveSession(
+    {
+      token: result.token,
+      user: result.user,
+      folder: result.folder,
+      personal: result.personal || null,
+      shared: result.shared || null,
+      expiresAt: result.expiresAt,
+    },
+    Boolean(remember),
+  )
   return result
 }
 
@@ -160,13 +269,26 @@ export async function me() {
   const result = await call('me')
   const active = session()
   if (active) {
-    saveSession({ ...active, user: result.user, folder: result.folder })
+    saveSession(
+      {
+        ...active,
+        user: result.user,
+        folder: result.folder,
+        personal: result.personal || null,
+        shared: result.shared || null,
+      },
+      active.remembered !== false,
+    )
   }
   return result
 }
 
 export async function list(folderId) {
   return call('list', folderId ? { folderId } : {})
+}
+
+export async function search(query) {
+  return call('search', { query })
 }
 
 export async function readFile(fileId) {
@@ -187,6 +309,18 @@ export async function saveBytes({ fileId, folderId, name, mimeType, bytes, mode 
 
 export async function linkFor(fileId) {
   return call('link', { fileId })
+}
+
+export async function makeFolder(parentId, name) {
+  return call('mkdir', { parentId: parentId || '', name })
+}
+
+export async function renameEntry({ fileId, folderId, name }) {
+  return call('rename', { fileId: fileId || '', folderId: folderId || '', name })
+}
+
+export async function trashEntry({ fileId, folderId }) {
+  return call('trash', { fileId: fileId || '', folderId: folderId || '' })
 }
 
 export async function changePassword(oldPw, newPw) {
