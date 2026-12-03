@@ -1175,7 +1175,24 @@ function openDriveSheet(options = { mode: 'open' }) {
       }
       bodyNode.replaceChildren(
         el('div', { class: 'hwp-row hwp-row--error', text: error.message || '문서함을 불러오지 못했습니다.' }),
-        el('div', { class: 'hwp-row' }, sheetButton('다시 시도', () => void refresh())),
+        state.folderId
+          ? el('p', {
+              class: 'hwp-note',
+              text: '이 폴더는 연구실 공유문서함(S&R_HWP_공유문서함) 밖에 있어 문서실에서 열지 못합니다. 공유문서함으로 옮겨 두면 다음부터 여기서 바로 엽니다.',
+            })
+          : null,
+        el(
+          'div',
+          { class: 'hwp-row' },
+          sheetButton('다시 시도', () => void refresh()),
+          state.folderId
+            ? sheetButton('공유문서함(전체)', () => {
+                state.folderId = ''
+                state.trail = []
+                void refresh()
+              })
+            : null,
+        ),
       )
     }
   }
@@ -2070,6 +2087,121 @@ async function openDocumentBytes(api, bytes, fileName, attempts = 2) {
     }
   }
   return false
+}
+
+// ─────────────────────────────────────────────────────────────
+// 딥링크 — 다른 앱(IRB 커맨드 센터 등)에서 문서를 바로 열기
+//
+//   ?open=<파일ID>[&name=<문서명>]  공유문서함의 문서를 바로 연다
+//   ?folder=<폴더ID>                문서함의 그 폴더를 연다
+//   ?from=<앱이름>                  왔던 곳(안내 문구에만 쓴다)
+//
+// 문서는 여전히 이 브라우저 안에서만 처리되고, 공유문서함 밖 문서는 열지 않는다
+// (서버가 막는다). 그 경우 대신 갈 길을 안내한다.
+// ─────────────────────────────────────────────────────────────
+
+function deepLinkTarget() {
+  try {
+    const params = new URLSearchParams(location.search)
+    const open = (params.get('open') || '').trim()
+    const folder = (params.get('folder') || '').trim()
+    if (!open && !folder) return null
+    return {
+      open,
+      folder,
+      name: (params.get('name') || '').trim(),
+      from: (params.get('from') || '').trim(),
+    }
+  } catch {
+    return null
+  }
+}
+
+function clearDeepLink() {
+  try {
+    const url = new URL(location.href)
+    for (const key of ['open', 'name', 'from']) url.searchParams.delete(key)
+    history.replaceState(null, '', url.pathname + (url.search || '') + url.hash)
+  } catch {
+    // 주소를 못 고쳐도 열기는 끝났다
+  }
+}
+
+function deepLinkProblemSheet({ title, message, hint, actions }) {
+  openSheet({
+    title: title || '문서를 열지 못했습니다',
+    content: el(
+      'div',
+      {},
+      el('div', { class: 'hwp-row hwp-row--error', text: message }),
+      hint ? el('p', { class: 'hwp-note', text: hint }) : null,
+    ),
+    actions,
+  })
+}
+
+/** 딥링크로 받은 파일을 드라이브에서 읽어 편집기에 연다. */
+async function openDriveFileFromLink({ fileId, name }) {
+  if (!drive.currentUser()) {
+    openLoginSheet({ next: () => void openDriveFileFromLink({ fileId, name }) })
+    return
+  }
+  const label = name || '문서'
+  openSheet({ title: '문서 여는 중', content: el('div', {}, spinnerRow(`${label} 여는 중…`)) })
+  try {
+    await waitUntil(() => Boolean(host()), 25000)
+    const { bytes, file } = await drive.readFile(fileId)
+    const api = host()
+    if (!api) throw new Error('편집기를 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.')
+    const fileName = (file && file.name) || label
+    const opened = await openDocumentBytes(api, bytes, fileName)
+    if (!opened) throw new Error('문서를 여는 데 실패했습니다. 다시 시도해 주세요.')
+    currentDriveFile = { id: fileId, name: fileName, folderId: '', status: (file && file.status) || null }
+    currentDriveStatus = file && file.status && file.status.status ? file.status.status : ''
+    updateStatusButton()
+    drive.rememberRecent({ id: fileId, name: fileName }, '')
+    closeSheet()
+    clearDeepLink()
+    say(`${fileName} 을(를) 열었습니다.`, 5000)
+    setTimeout(() => {
+      if (isPhone()) runCommand('view:zoom-fit-width')
+    }, 1200)
+  } catch (error) {
+    const message = (error && error.message) || '문서를 열지 못했습니다.'
+    const outside = /공유문서함|OUTSIDE_ROOT|권한이 없습니다/.test(message)
+    clearDeepLink()
+    deepLinkProblemSheet({
+      message,
+      hint: outside
+        ? '이 문서는 연구실 공유문서함(S&R_HWP_공유문서함) 밖에 있습니다. 문서실은 공유문서함 안의 문서를 바로 엽니다. 공용폴더로 옮겨 두면 다음부터 링크 한 번으로 열립니다.'
+        : '파일이 삭제되었거나 이름이 바뀌었는지 확인해 주세요.',
+      actions: [
+        sheetButton(
+          '공유문서함 열기',
+          () => {
+            closeSheet()
+            openDriveSheet({ folderId: '' })
+          },
+          'primary',
+        ),
+        sheetButton('내 기기 파일 열기', () => {
+          closeSheet()
+          runCommand('file:open')
+        }),
+        sheetButton('닫기', () => closeSheet()),
+      ],
+    })
+  }
+}
+
+/** 딥링크로 받은 폴더를 문서함에서 연다. */
+function openDriveFolderFromLink({ folderId }) {
+  if (!drive.currentUser()) {
+    openLoginSheet({ next: () => openDriveFolderFromLink({ folderId }) })
+    return
+  }
+  clearDeepLink()
+  openDriveSheet({ folderId })
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -3870,6 +4002,13 @@ function mount() {
   setSimple(simpleChromeEnabled())
   installPinchZoom()
   installDocxInterception()
+  const link = deepLinkTarget()
+  if (link) {
+    setTimeout(() => {
+      if (link.open) void openDriveFileFromLink({ fileId: link.open, name: link.name })
+      else void openDriveFolderFromLink({ folderId: link.folder })
+    }, 700)
+  }
   window.addEventListener('resize', () => {
     if (!isCompactViewport()) document.documentElement.classList.remove('hwp-simple')
   })
