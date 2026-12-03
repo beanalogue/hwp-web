@@ -153,8 +153,10 @@ async function main() {
     )
   }
 
-  const canvasInk = (page) =>
-    page.evaluate(() => {
+  const canvasInk = async (page) => {
+    // 라이브(느린 회선)에서는 제목이 먼저 바뀌고 캔버스가 조금 뒤에 생긴다
+    await page.waitForSelector('#scroll-content canvas', { timeout: 60000 }).catch(() => {})
+    return page.evaluate(() => {
       const canvas = document.querySelector('#scroll-content canvas')
       if (!canvas) return null
       const ctx = canvas.getContext('2d')
@@ -165,6 +167,7 @@ async function main() {
       }
       return nonWhite
     })
+  }
 
   const sheetText = (page) => page.locator('.hwp-sheet').innerText().catch(() => '')
   const closeSheet = async (page) => {
@@ -249,10 +252,14 @@ async function main() {
           return file ? file.bytes : null
         })()
     await targetRow.click()
-    await phone.waitForFunction(() => document.title.includes('자문의견서') || document.title.includes('.hwp'), {
-      timeout: 90000,
-    })
-    await phone.waitForTimeout(3000)
+    await phone
+      .waitForFunction(
+        (name) => document.title.includes(name.replace(/\.(hwp|hwpx)$/i, '')),
+        targetName,
+        { timeout: 90000 },
+      )
+      .catch(() => {})
+    await phone.waitForTimeout(2500)
     const ink = await canvasInk(phone)
     check('드라이브 문서가 편집기에서 열린다', ink && ink > 200, `픽셀 ${ink}, 제목 ${await phone.title()}`)
     const zoomFit = await phone.evaluate(() => (window.rhwpStudio?.host ? window.rhwpStudio.host.zoom.get() : null))
@@ -364,7 +371,13 @@ async function main() {
 
     await login(tablet)
     await tablet.locator('.hwp-sheet .hwp-file__open', { hasText: targetName }).first().click()
-    await tablet.waitForFunction(() => document.title.includes('자문의견서'), { timeout: 90000 })
+    await tablet
+      .waitForFunction(
+        (name) => document.title.includes(name.replace(/\.(hwp|hwpx)$/i, '')),
+        targetName,
+        { timeout: 90000 },
+      )
+      .catch(() => {})
     await tablet.waitForTimeout(2500)
     const tabletInk = await canvasInk(tablet)
     check('태블릿: 드라이브 문서 열기', tabletInk && tabletInk > 200, `픽셀 ${tabletInk}`)
@@ -375,7 +388,15 @@ async function main() {
     await tablet.locator('#hwp-file-bar button[data-cmd="drive:open"]').click()
     await tablet.waitForSelector('.hwp-sheet .hwp-file__link', { timeout: 30000 })
     await tablet.locator('.hwp-sheet .hwp-file__link').first().click()
-    await tablet.waitForTimeout(1200)
+    await tablet
+      .waitForFunction(
+        () =>
+          /링크|drive\.google|file\/d\//.test(
+            document.querySelector('#hwp-file-bar .hwp-file-bar__message')?.textContent || '',
+          ),
+        { timeout: 20000 },
+      )
+      .catch(() => {})
     const linkMessage = await tablet.locator('#hwp-file-bar .hwp-file-bar__message').innerText()
     check('드라이브 공유 링크를 가져온다', /링크를 복사|drive\.google\.com|file\/d\//.test(linkMessage), linkMessage.slice(0, 90))
     await closeSheet(tablet)

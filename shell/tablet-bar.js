@@ -869,7 +869,8 @@ function openDriveSheet(options = { mode: 'open' }) {
       const { bytes } = await drive.readFile(file.id)
       const api = host()
       if (!api) throw new Error('편집기가 준비되지 않았습니다.')
-      api.openBytes(bytes, file.name, { skipUnsavedGuard: true })
+      const opened = await openDocumentBytes(api, bytes, file.name)
+      if (!opened) throw new Error('문서를 여는 데 실패했습니다. 다시 시도해 주세요.')
       currentDriveFile = { id: file.id, name: file.name, folderId: state.folderId || '' }
       closeSheet()
       say(`${file.name} 을(를) 드라이브에서 열었습니다.`)
@@ -1089,6 +1090,34 @@ function showSaved(result) {
     }),
   )
   openSheet({ title: '저장 완료', content, actions: [sheetButton('확인', () => closeSheet(), 'primary')] })
+}
+
+/**
+ * 드라이브에서 받은 바이트로 문서를 연다.
+ *
+ * 편집기는 첫 화면에서 빈 문서를 스스로 만드는 중일 수 있고, 그 생성이 우리 열기를
+ * 덮어쓰는 경우가 드물게 있다(휴대폰에서 첫 로드 직후). 그래서 문서 이름이 실제로
+ * 바뀌었는지 보고, 안 바뀌었으면 한 번 더 연다.
+ */
+async function openDocumentBytes(api, bytes, fileName, attempts = 2) {
+  const target = String(fileName || '')
+  const loaded = () => {
+    try {
+      const state = api.state()
+      return Boolean(state && state.fileName === target && state.pageCount > 0)
+    } catch {
+      return false
+    }
+  }
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    api.openBytes(bytes, target, { skipUnsavedGuard: true })
+    const deadline = Date.now() + 10000
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      if (loaded()) return true
+    }
+  }
+  return false
 }
 
 // ─────────────────────────────────────────────────────────────
