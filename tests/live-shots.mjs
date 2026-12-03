@@ -81,7 +81,38 @@ try {
   await tablet.waitForTimeout(3500)
   await tablet.screenshot({ path: join(OUT, 'live-tablet-doc.png') })
   await tabletCtx.close()
-  console.log('screenshots written to', OUT)
+
+// 마지막 작업 이어쓰기 화면(로그인 뒤) — 임시저장이 생길 때까지 기다렸다가 찍는다
+{
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul' })
+  await ctx.addInitScript(init)
+  const page = await ctx.newPage()
+  await page.goto(BASE, { waitUntil: 'load', timeout: 120000 })
+  await page.waitForFunction(() => window.rhwpStudio?.automation?.isEnabled('file:save') === true, { timeout: 120000 })
+  const box = await page.locator('#scroll-content canvas').first().boundingBox()
+  await page.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height * 0.25)
+  await page.keyboard.insertText('임시저장 확인')
+  let drafts = []
+  for (let i = 0; i < 15; i += 1) {
+    await page.waitForTimeout(1000)
+    drafts = await page.evaluate(() => window.rhwpStudio.host.autosave.drafts())
+    if (drafts.length) break
+  }
+  await page.locator('button[data-cmd="drive:open"]').click()
+  await page.waitForTimeout(1500)
+  if (await page.locator('.hwp-sheet input[name="id"]').count()) {
+    await page.locator('.hwp-sheet input[name="id"]').fill('test')
+    await page.locator('.hwp-sheet input[name="pw"]').fill('test2026')
+    await page.locator('.hwp-sheet button.hwp-btn--primary').click()
+    await page.waitForSelector('.hwp-sheet .hwp-drive', { timeout: 60000 }).catch(() => {})
+    await page.waitForTimeout(3000)
+  }
+  await page.waitForTimeout(1500)
+  await page.screenshot({ path: join(OUT, 'live-phone-resume.png') })
+  await page.evaluate(() => window.rhwpStudio.host.autosave.clear()).catch(() => {})
+  await ctx.close()
+}
 } finally {
   await browser.close()
 }
+
