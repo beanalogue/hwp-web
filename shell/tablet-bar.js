@@ -548,7 +548,7 @@ function openMenuSheet() {
     )
 
   content.append(
-    item('새 문서', 'Alt+N', () => runCommand('file:new-doc')),
+    item('새 문서', '빈 문서·연구실 서식', () => openTemplateSheet()),
     item('열기 (내 기기)', 'HWP·HWPX·HML', () => runCommand('file:open')),
     item('드라이브에서 열기', drive.currentUser() ? '문서함' : '로그인 필요', () =>
       openDriveSheet({ mode: 'open' }), 'drive-open'),
