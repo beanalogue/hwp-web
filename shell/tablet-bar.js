@@ -9,6 +9,7 @@
  * '도구' 시트에서 켜고 끌 수 있게 해 문서가 화면을 넓게 쓴다.
  */
 import * as drive from './drive.js'
+import { exportCurrentDocx, downloadBytes } from './docx-export.js'
 
 const PHONE_MAX = 640
 const PENDING_TEXT = '편집기를 불러오는 중입니다…'
@@ -58,6 +59,9 @@ let barDocLabel = null
 let accountButton = null
 /** 드라이브에서 열었거나 드라이브에 저장한 문서 — 덮어쓰기 대상 */
 let currentDriveFile = null
+/** 드라이브 문서의 상태 배지 값('' | draft | review | signed) — 상단 바에 보인다. */
+let currentDriveStatus = ''
+let statusButton = null
 
 // ─────────────────────────────────────────────────────────────
 // 공통 도우미
@@ -455,6 +459,17 @@ function buildBar(api) {
     text: documentName(),
   })
 
+  statusButton = el('button', {
+    type: 'button',
+    class: 'hwp-file-bar__status hwp-badge is-empty',
+    title: '지금 문서 상태',
+    text: '상태',
+    hidden: true,
+    onclick: () => {
+      if (currentDriveFile) void cycleFileStatus(currentDriveFile, () => updateStatusButton())
+    },
+  })
+
   const buttons = new Map()
   const buttonGroup = el('div', { class: 'hwp-file-bar__buttons' })
 
@@ -495,7 +510,7 @@ function buildBar(api) {
   })
   updateAccountButton()
 
-  bar.append(menuButton, brand, barDocLabel, buttonGroup, barMessage, accountButton)
+  bar.append(menuButton, brand, barDocLabel, statusButton, buttonGroup, barMessage, accountButton)
 
   const refresh = () => {
     const ready = editorReady()
@@ -514,6 +529,12 @@ function buildBar(api) {
     ensureDocxAccept()
     const label = documentName()
     if (barDocLabel && barDocLabel.textContent !== label) barDocLabel.textContent = label
+    // 다른 문서로 바뀌었으면 드라이브 문서 표시(상태·덮어쓰기 대상)를 내린다.
+    if (currentDriveFile && label !== currentDriveFile.name) {
+      currentDriveFile = null
+      currentDriveStatus = ''
+    }
+    updateStatusButton()
     bar.classList.toggle('is-dirty', isDirty())
   }
   refresh()
@@ -566,10 +587,12 @@ function openMenuSheet() {
     item('도장·직인 넣기', '한 번 등록해 원탭', () => openStampSheet(), 'stamp'),
     item('자주 쓰는 문구 넣기', '소속·직위·성명', () => openPhraseSheet(), 'phrases'),
     item('버전 비교 (Diff)', '두 문서의 글자 차이', () => openDiffSheet(), 'diff'),
+    item('✨ 스파크 AI', '맞춤법·톤·번역·요약 (내 API 키)', () => openSparkAiSheet(), 'spark-ai'),
     el('div', { class: 'hwp-menu__sep' }),
     item('저장 (내 기기)', '다운로드', () => runCommand('file:save')),
     item('HWP 저장', '.hwp 내려받기', () => runCommand('file:save-as-hwp')),
     item('HWPX 저장', '.hwpx 내려받기', () => runCommand('file:save-as-hwpx')),
+    item('Word(.docx) 저장', 'Word 문서로 내려받기', () => void saveAsDocx(), 'docx-save'),
     item('PDF로 저장', '인쇄 창에서 PDF 선택', () => runCommand('file:print-to-pdf'), 'pdf'),
     item('드라이브에 저장', drive.currentUser() ? '덮어쓰기·새 파일' : '로그인 필요', () =>
       saveToDrive(), 'drive-save'),
@@ -1355,7 +1378,7 @@ function openDriveSheet(options = { mode: 'open' }) {
         parts.push(
           el('div', {
             class: 'hwp-empty',
-            text: '이 폴더에 HWP·HWPX 문서가 없습니다. 편집한 문서를 저장하면 여기에 쌓입니다.',
+            text: '이 폴더에 HWP·HWPX·Word 문서가 없습니다. 편집한 문서를 저장하면 여기에 쌓입니다.',
           }),
         )
       }
@@ -1431,7 +1454,7 @@ function openDriveSheet(options = { mode: 'open' }) {
           class: 'hwp-file__open',
           onclick: () => void openDriveFile(file, folderId),
         },
-        el('span', { class: 'hwp-file__icon', text: extensionOf(file.name) === 'hwpx' ? '📄' : '📝' }),
+        el('span', { class: 'hwp-file__icon', text: extensionOf(file.name) === 'hwpx' ? '📄' : extensionOf(file.name) === 'docx' ? '📘' : '📝' }),
         el(
           'span',
           { class: 'hwp-file__text' },
@@ -1444,6 +1467,7 @@ function openDriveSheet(options = { mode: 'open' }) {
           }),
         ),
       ),
+      statusChip(file, () => render()),
       el('button', {
         type: 'button',
         class: 'hwp-file__more',
@@ -1543,6 +1567,11 @@ function openDriveSheet(options = { mode: 'open' }) {
     content.append(
       item('열기', '', () => void openDriveFile(file, folderId)),
       item('링크 복사', '드라이브 주소', () => void copyDriveLink(file)),
+      item(
+        '상태 바꾸기',
+        file.status ? drive.STATUS_LABELS[file.status.status] : '없음',
+        () => openStatusPicker(file, () => void refresh()),
+      ),
       item('이름 바꾸기', '', async () => {
         const name = await askName({
           title: '이름 바꾸기',
@@ -1586,11 +1615,37 @@ function openDriveSheet(options = { mode: 'open' }) {
   }
 
   const openDriveFile = async (file, folderId) => {
+    if (DOCX_PATTERN.test(String(file.name || ''))) {
+      await openDriveDocx(file, folderId)
+      return
+    }
     if (isDirty()) {
       askBeforeReplace(() => loadDriveFile(file, folderId))
       return
     }
     await loadDriveFile(file, folderId)
+  }
+
+  /** 드라이브의 Word 문서 — 바이트를 읽어 Word 보기 화면으로 넘긴다(가져오기·본문 복사는 거기서). */
+  const openDriveDocx = async (file, folderId) => {
+    bodyNode.replaceChildren(spinnerRow(`${file.name} 여는 중…`))
+    try {
+      const { bytes } = await drive.readFile(file.id)
+      currentDriveFile = { id: file.id, name: file.name, folderId: folderId || '', status: file.status || null }
+      currentDriveStatus = file.status ? file.status.status : ''
+      updateStatusButton()
+      drive.rememberRecent({ id: file.id, name: file.name }, folderId || '')
+      closeSheet()
+      const local = new File([bytes], file.name, {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      })
+      openDocxViewer(local, { driveFile: { id: file.id, name: file.name, folderId: folderId || '' } })
+    } catch (error) {
+      bodyNode.replaceChildren(
+        el('div', { class: 'hwp-row hwp-row--error', text: error.message || 'Word 문서를 열지 못했습니다.' }),
+        el('div', { class: 'hwp-row' }, sheetButton('돌아가기', () => void refresh())),
+      )
+    }
   }
 
   const loadDriveFile = async (file, folderId) => {
@@ -1601,7 +1656,9 @@ function openDriveSheet(options = { mode: 'open' }) {
       if (!api) throw new Error('편집기가 준비되지 않았습니다.')
       const opened = await openDocumentBytes(api, bytes, file.name)
       if (!opened) throw new Error('문서를 여는 데 실패했습니다. 다시 시도해 주세요.')
-      currentDriveFile = { id: file.id, name: file.name, folderId: folderId || '' }
+      currentDriveFile = { id: file.id, name: file.name, folderId: folderId || '', status: file.status || null }
+      currentDriveStatus = file.status ? file.status.status : ''
+      updateStatusButton()
       drive.rememberRecent({ id: file.id, name: file.name }, folderId || '')
       closeSheet()
       say(`${file.name} 을(를) 드라이브에서 열었습니다.`)
@@ -1639,6 +1696,97 @@ async function copyDriveLink(file) {
   } catch (error) {
     say(error.message || '링크를 가져오지 못했습니다.')
   }
+}
+
+// ── 문서 상태 배지 (작성중 · 검토요청 · 서명완료) ──────
+
+/** 문서 상태 칩 — 누를 때마다 없음 → 작성중 → 검토요청 → 서명완료 → 없음. */
+function statusChip(file, onChange) {
+  const value = file && file.status ? file.status.status : ''
+  const label = value ? drive.STATUS_LABELS[value] : '상태'
+  const at = file && file.status && file.status.at ? drive.formatTime(file.status.at) : ''
+  return el('button', {
+    type: 'button',
+    class: `hwp-badge${value ? ` hwp-badge--${value}` : ' is-empty'}`,
+    title: value
+      ? `${drive.STATUS_LABELS[value]}${at ? ` · ${at}` : ''} — 누르면 다음 상태로`
+      : '문서 상태 정하기 — 누르면 작성중으로',
+    dataset: { status: value || 'none' },
+    text: label,
+    onclick: (event) => {
+      event.stopPropagation()
+      void cycleFileStatus(file, onChange)
+    },
+  })
+}
+
+async function cycleFileStatus(file, onChange) {
+  if (!file || !file.id) return
+  const next = drive.nextStatus(file.status ? file.status.status : '')
+  try {
+    const result = await drive.setStatus(file.id, next)
+    file.status = result.status || null
+    if (currentDriveFile && currentDriveFile.id === file.id) {
+      currentDriveFile.status = file.status
+      currentDriveStatus = next
+    }
+    if (onChange) onChange()
+    say(next ? `문서 상태: ${drive.STATUS_LABELS[next]}` : '문서 상태를 지웠습니다.')
+  } catch (error) {
+    say(error.message || '문서 상태를 바꾸지 못했습니다.', 6000)
+  }
+}
+
+/** 상태 하나를 고르는 작은 메뉴 — 문서 관리(⋯)에서 연다. */
+function openStatusPicker(file, onChange) {
+  const content = el('div', { class: 'hwp-menu' })
+  const pick = (label, hint, value) =>
+    el(
+      'button',
+      {
+        type: 'button',
+        class: 'hwp-menu__item',
+        onclick: async () => {
+          closeModal()
+          try {
+            const result = await drive.setStatus(file.id, value)
+            file.status = result.status || null
+            if (currentDriveFile && currentDriveFile.id === file.id) {
+              currentDriveFile.status = file.status
+              currentDriveStatus = value
+            }
+            if (onChange) onChange()
+            say(value ? `문서 상태: ${drive.STATUS_LABELS[value]}` : '문서 상태를 지웠습니다.')
+          } catch (error) {
+            say(error.message || '문서 상태를 바꾸지 못했습니다.', 6000)
+          }
+        },
+      },
+      el('span', { class: 'hwp-menu__label', text: label }),
+      hint ? el('span', { class: 'hwp-menu__hint', text: hint }) : null,
+    )
+  const current = file.status ? file.status.status : ''
+  content.append(
+    pick('작성중', current === 'draft' ? '지금 상태' : '아직 쓰는 중', 'draft'),
+    pick('검토요청', current === 'review' ? '지금 상태' : '검토 받을 때', 'review'),
+    pick('서명완료', current === 'signed' ? '지금 상태' : '서명까지 끝남', 'signed'),
+    pick('상태 없음', current === '' ? '지금 상태' : '배지 지우기', ''),
+  )
+  openModal({ title: `${file.name} 상태`, content })
+}
+/** 상단 바의 지금 문서 상태 칩 — 드라이브 문서일 때만 보인다. */
+function updateStatusButton() {
+  if (!statusButton) return
+  const file = currentDriveFile
+  statusButton.hidden = !file
+  if (!file) return
+  const value = currentDriveStatus || (file.status ? file.status.status : '')
+  statusButton.className = `hwp-file-bar__status hwp-badge${value ? ` hwp-badge--${value}` : ' is-empty'}`
+  statusButton.textContent = value ? drive.STATUS_LABELS[value] : '상태'
+  statusButton.title = value
+    ? `지금 문서: ${drive.STATUS_LABELS[value]} — 누르면 다음 상태로`
+    : '지금 문서 상태 정하기 — 누르면 작성중으로'
+  statusButton.dataset.status = value || 'none'
 }
 
 async function copyText(text) {
@@ -1696,6 +1844,66 @@ function askBeforeReplace(onDiscard) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Word(.docx) 로 내려받기 — HWPX 를 브라우저 안에서 변환한다
+// ─────────────────────────────────────────────────────────────
+
+function docxBaseName(name) {
+  const base = String(name || '').replace(/\.(hwp|hwpx|hml|docx)$/i, '')
+  return base || '무제'
+}
+
+async function saveAsDocx() {
+  if (!editorReady()) {
+    say(PENDING_TEXT)
+    return
+  }
+  const opened = currentDriveFile
+  const nameInput = el('input', {
+    type: 'text',
+    class: 'hwp-input',
+    value: `${docxBaseName(opened ? opened.name : documentName())}.docx`,
+  })
+  const status = el('div', { class: 'hwp-row hwp-row--muted' })
+  const runButton = sheetButton('Word(.docx) 내려받기', () => void run(), 'primary')
+  const sheet = () => sheetLayer && sheetLayer.querySelector('.hwp-sheet')
+
+  const run = async () => {
+    const fileName = nameInput.value.trim().toLowerCase().endsWith('.docx')
+      ? nameInput.value.trim()
+      : `${docxBaseName(nameInput.value)}.docx`
+    runButton.disabled = true
+    if (sheet()) sheet().classList.add('is-busy')
+    status.className = 'hwp-row hwp-row--muted'
+    status.replaceChildren(spinnerRow('Word 문서로 바꾸는 중… (그림·도형은 빠집니다)'))
+    try {
+      const bytes = await exportCurrentDocx(host(), { title: fileName })
+      downloadBytes(bytes, fileName)
+      closeSheet()
+      say(`‘${fileName}’을(를) 내려받았습니다. (${drive.formatSize(bytes.length)})`, 7000)
+    } catch (error) {
+      status.className = 'hwp-row hwp-row--error'
+      status.textContent = error.message || 'Word 문서로 바꾸지 못했습니다.'
+    } finally {
+      runButton.disabled = false
+      if (sheet()) sheet().classList.remove('is-busy')
+    }
+  }
+
+  const content = el(
+    'div',
+    { class: 'hwp-stack' },
+    el('p', {
+      class: 'hwp-note',
+      text: '지금 문서를 Word 문서(.docx)로 바꿔 내려받습니다. 제목·본문·굵게/기울임·표는 옮겨지고, 그림·도형·각주·머리말은 빠집니다.',
+    }),
+    el('label', { class: 'hwp-field' }, el('span', { class: 'hwp-field__label', text: '파일 이름' }), nameInput),
+    status,
+  )
+
+  openSheet({ title: 'Word(.docx) 저장', content, actions: [sheetButton('취소', () => closeSheet()), runButton] })
+}
+
+// ─────────────────────────────────────────────────────────────
 // 드라이브에 저장
 // ─────────────────────────────────────────────────────────────
 
@@ -1722,19 +1930,29 @@ function saveToDrive(options = {}) {
     { class: 'hwp-input' },
     el('option', { value: 'hwp', text: 'HWP (.hwp)' }),
     el('option', { value: 'hwpx', text: 'HWPX (.hwpx)' }),
+    el('option', { value: 'docx', text: 'Word (.docx)' }),
   )
   formatSelect.value = defaultFormat
   const status = el('div', { class: 'hwp-row hwp-row--muted' })
 
   const withExtension = (name, format) => {
-    const base = String(name || '').replace(/\.(hwp|hwpx|hml)$/i, '')
+    const base = String(name || '').replace(/\.(hwp|hwpx|hml|docx)$/i, '')
     return `${base || '무제'}.${format}`
   }
 
   const save = async ({ mode, folderId }) => {
     const format = formatSelect.value
     const name = withExtension(nameInput.value, format)
-    const bytes = host() && host().exportBytes ? host().exportBytes(format) : null
+    let bytes = null
+    try {
+      bytes = format === 'docx'
+        ? await exportCurrentDocx(host(), { title: name })
+        : host() && host().exportBytes ? host().exportBytes(format) : null
+    } catch (error) {
+      status.className = 'hwp-row hwp-row--error'
+      status.textContent = error.message || '문서를 내보내지 못했습니다.'
+      return
+    }
     if (!bytes || bytes.length === 0) {
       status.className = 'hwp-row hwp-row--error'
       status.textContent = '문서를 내보내지 못했습니다.'
@@ -1749,7 +1967,7 @@ function saveToDrive(options = {}) {
         fileId: mode === 'overwrite' ? opened && opened.id : '',
         folderId: folderId || (opened && opened.folderId) || '',
         name,
-        mimeType: format === 'hwpx' ? 'application/hwp+zip' : format === 'hml' ? 'application/xml' : 'application/x-hwp',
+        mimeType: format === 'hwpx' ? 'application/hwp+zip' : format === 'hml' ? 'application/xml' : format === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/x-hwp',
         bytes,
         mode,
       })
@@ -2693,7 +2911,7 @@ function pickDocxFile() {
   input.click()
 }
 
-function openDocxViewer(file) {
+function openDocxViewer(file, options = {}) {
   const body = el('div', { class: 'hwp-docx' }, spinnerRow(`‘${file.name}’ 읽는 중…`))
   openSheet({ title: 'Word 문서', content: body, wide: true })
   void (async () => {
@@ -2708,7 +2926,10 @@ function openDocxViewer(file) {
           'div',
           { class: 'hwp-docx__head hwp-row hwp-row--between' },
           el('span', { class: 'hwp-docx__name', text: file.name }),
-          el('span', { class: 'hwp-note', text: `${drive.formatSize(file.size)} · Word 문서` }),
+          el('span', {
+            class: 'hwp-note',
+            text: `${drive.formatSize(file.size)} · Word 문서${options.driveFile ? ' · 드라이브' : ''}`,
+          }),
         ),
         el(
           'div',
@@ -2800,6 +3021,8 @@ async function importDocxAsNewDocument(file, converted) {
     return
   }
   currentDriveFile = null
+  currentDriveStatus = ''
+  updateStatusButton()
   closeSheet()
   say(`‘${file.name}’을(를) 새 문서로 가져왔습니다. 저장은 HWPX 저장으로 해 주세요.`, 7000)
   setTimeout(() => {
@@ -3173,6 +3396,351 @@ function openDiffSheet() {
 
   paint()
   openSheet({ title: '버전 비교 (Diff)', content, wide: true })
+}
+
+// ─────────────────────────────────────────────────────────────
+// ✨ 스파크 AI — 문서 글 다듬기 (BYOK: 키는 이 브라우저에만)
+// ─────────────────────────────────────────────────────────────
+
+const AI_PROVIDER_KEY = 'hwp-web:ai:provider'
+const AI_KEY_PREFIX = 'hwp-web:ai:key:'
+const AI_MODEL_PREFIX = 'hwp-web:ai:model:'
+const AI_PROVIDERS = {
+  gemini: { label: 'Gemini', model: 'gemini-2.5-flash', hint: 'aistudio.google.com 에서 발급' },
+  openai: { label: 'OpenAI', model: 'gpt-4o-mini', hint: 'platform.openai.com 에서 발급' },
+  claude: { label: 'Claude', model: 'claude-sonnet-4-5', hint: 'console.anthropic.com 에서 발급' },
+}
+const AI_TASKS = [
+  {
+    id: 'proofread',
+    label: '맞춤법·문맥 교정',
+    hint: '오타·띄어쓰기·문맥',
+    system: '너는 한국어 문서 교정자다. 맞춤법, 띄어쓰기, 조사, 문맥에 맞지 않는 표현을 고친다. 원문의 뜻과 사실, 문단 구성을 바꾸지 않는다. 설명 없이 교정한 본문만 출력한다.',
+  },
+  {
+    id: 'tone',
+    label: '공문·보고서 톤',
+    hint: '정중하고 간결하게',
+    system: '너는 한국 공공기관·대학의 공문과 보고서를 다듬는 편집자다. 존댓말과 개조식 표현을 자연스럽게 쓰고, 과장·감성적 표현을 덜어 간결하고 단정하게 만든다. 사실과 수치는 그대로 둔다. 설명 없이 다듬은 본문만 출력한다.',
+  },
+  {
+    id: 'translate',
+    label: '영문 번역',
+    hint: '뜻을 살려 자연스럽게',
+    system: '너는 한국어 학술·행정 문서를 영어로 옮기는 번역가다. 뜻을 정확히 살리면서 자연스러운 영어로 번역하고, 고유명사·기관명·수치는 그대로 둔다. 설명 없이 번역문만 출력한다.',
+  },
+  {
+    id: 'summary',
+    label: '핵심 요약',
+    hint: '불릿 3~6개',
+    system: '너는 문서 요약자다. 주어진 글의 핵심 주장·결정·수치·할 일만 골라 한국어 불릿 3~6개로 요약한다. 없는 내용을 지어내지 않는다.',
+  },
+]
+
+function aiConfig() {
+  let provider = 'gemini'
+  let key = ''
+  let model = ''
+  try {
+    provider = localStorage.getItem(AI_PROVIDER_KEY) || 'gemini'
+    if (!AI_PROVIDERS[provider]) provider = 'gemini'
+    key = localStorage.getItem(AI_KEY_PREFIX + provider) || ''
+    model = localStorage.getItem(AI_MODEL_PREFIX + provider) || AI_PROVIDERS[provider].model
+  } catch {
+    /* 저장소를 못 쓰면 기본값 */
+  }
+  return { provider, key, model }
+}
+
+function saveAiConfig({ provider, key, model }) {
+  try {
+    localStorage.setItem(AI_PROVIDER_KEY, provider)
+    if (key) localStorage.setItem(AI_KEY_PREFIX + provider, key)
+    else localStorage.removeItem(AI_KEY_PREFIX + provider)
+    if (model) localStorage.setItem(AI_MODEL_PREFIX + provider, model)
+  } catch {
+    /* ignore */
+  }
+}
+
+async function fetchJson(url, options, timeout = 90000) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeout)
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal })
+    const text = await response.text()
+    let data = null
+    try {
+      data = JSON.parse(text)
+    } catch {
+      /* JSON 이 아니면 아래에서 오류로 다룬다 */
+    }
+    if (!response.ok) {
+      const detail = data && data.error && (data.error.message || data.error.status)
+      throw new Error(detail || `AI 서버가 오류를 돌려줬습니다 (${response.status}).`)
+    }
+    if (!data) throw new Error('AI 응답을 읽지 못했습니다.')
+    return data
+  } catch (error) {
+    if (error && error.name === 'AbortError') throw new Error('AI 응답이 늦습니다. 잠시 뒤 다시 해 보세요.')
+    if (error instanceof TypeError) throw new Error('AI 서버에 연결하지 못했습니다. 인터넷과 API 키를 확인해 주세요.')
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function askSparkAi({ provider, key, model, system, text }) {
+  if (!key) throw new Error('API 키를 먼저 넣고 저장해 주세요.')
+  const prompt = `${text}`
+  if (provider === 'gemini') {
+    const url =
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`
+    const data = await fetchJson(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 4096 },
+      }),
+    })
+    const parts = data.candidates && data.candidates[0] && data.candidates[0].content
+      ? data.candidates[0].content.parts || []
+      : []
+    const answer = parts.map((part) => part.text || '').join('').trim()
+    if (!answer) throw new Error('AI가 빈 답을 돌려줬습니다.')
+    return answer
+  }
+  if (provider === 'openai') {
+    const data = await fetchJson('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: prompt },
+        ],
+      }),
+    })
+    const answer = data.choices && data.choices[0] && data.choices[0].message
+      ? String(data.choices[0].message.content || '').trim()
+      : ''
+    if (!answer) throw new Error('AI가 빈 답을 돌려줬습니다.')
+    return answer
+  }
+  const data = await fetchJson('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 4096,
+      temperature: 0.2,
+      system,
+      messages: [{ role: 'user', content: prompt }],
+    }),
+  })
+  const answer = (data.content || []).map((part) => part.text || '').join('').trim()
+  if (!answer) throw new Error('AI가 빈 답을 돌려줬습니다.')
+  return answer
+}
+
+function openSparkAiSheet() {
+  const config = aiConfig()
+  const status = el('div', { class: 'hwp-row hwp-row--muted hwp-ai__status' })
+  const source = el('textarea', {
+    class: 'hwp-input hwp-ai__text',
+    rows: 6,
+    placeholder: '다듬을 글을 불러오거나 붙여 넣으세요.',
+  })
+  const result = el('textarea', {
+    class: 'hwp-input hwp-ai__text hwp-ai__result',
+    rows: 6,
+    readonly: true,
+    placeholder: '스파크가 다듬은 결과가 여기에 나옵니다.',
+  })
+  const providerSelect = el(
+    'select',
+    { class: 'hwp-input' },
+    ...Object.entries(AI_PROVIDERS).map(([value, info]) =>
+      el('option', { value, text: info.label })),
+  )
+  providerSelect.value = config.provider
+  const modelInput = el('input', { type: 'text', class: 'hwp-input', value: config.model })
+  const keyInput = el('input', {
+    type: 'password',
+    class: 'hwp-input',
+    value: config.key,
+    autocomplete: 'off',
+    placeholder: 'API 키 (이 기기에만 저장됩니다)',
+  })
+  const keyHint = el('span', { class: 'hwp-field__hint', text: AI_PROVIDERS[config.provider].hint })
+
+  const currentConfig = () => ({
+    provider: providerSelect.value,
+    model: modelInput.value.trim() || AI_PROVIDERS[providerSelect.value].model,
+    key: keyInput.value.trim(),
+  })
+  const saveConfig = () => {
+    const value = currentConfig()
+    saveAiConfig(value)
+    status.className = 'hwp-row hwp-row--muted hwp-ai__status'
+    status.textContent = `${AI_PROVIDERS[value.provider].label} 설정을 이 기기에 저장했습니다.`
+  }
+  const reloadProvider = () => {
+    const provider = providerSelect.value
+    let key = ''
+    let model = AI_PROVIDERS[provider].model
+    try {
+      key = localStorage.getItem(AI_KEY_PREFIX + provider) || ''
+      model = localStorage.getItem(AI_MODEL_PREFIX + provider) || model
+    } catch {
+      /* ignore */
+    }
+    keyInput.value = key
+    modelInput.value = model
+    keyHint.textContent = AI_PROVIDERS[provider].hint
+  }
+  providerSelect.addEventListener('change', reloadProvider)
+
+  const loadSelection = () => {
+    const api = host()
+    const text = api && api.selectionText ? api.selectionText() : ''
+    if (!text) {
+      status.className = 'hwp-row hwp-row--error hwp-ai__status'
+      status.textContent = '선택한 글자가 없습니다. 문서에서 먼저 범위를 잡아 주세요.'
+      return
+    }
+    source.value = text
+    status.className = 'hwp-row hwp-row--muted hwp-ai__status'
+    status.textContent = `선택 영역 ${text.length.toLocaleString()}자를 불러왔습니다.`
+  }
+  const loadDocument = () => {
+    const api = host()
+    const text = api && api.text ? api.text() : ''
+    if (!text) {
+      status.className = 'hwp-row hwp-row--error hwp-ai__status'
+      status.textContent = '문서에서 글자를 찾지 못했습니다.'
+      return
+    }
+    source.value = text
+    status.className = 'hwp-row hwp-row--muted hwp-ai__status'
+    status.textContent = `문서 전체 ${text.length.toLocaleString()}자를 불러왔습니다.`
+  }
+
+  const taskButtons = []
+  const runTask = async (task) => {
+    const value = currentConfig()
+    if (!value.key) {
+      status.className = 'hwp-row hwp-row--error hwp-ai__status'
+      status.textContent = 'API 키를 넣고 저장해 주세요.'
+      keyInput.focus()
+      return
+    }
+    const text = source.value.trim()
+    if (!text) {
+      status.className = 'hwp-row hwp-row--error hwp-ai__status'
+      status.textContent = '먼저 다듬을 글을 불러오거나 붙여 넣어 주세요.'
+      source.focus()
+      return
+    }
+    saveAiConfig(value)
+    taskButtons.forEach((button) => { button.disabled = true })
+    status.className = 'hwp-row hwp-row--muted hwp-ai__status'
+    status.replaceChildren(spinnerRow(`스파크가 ${task.label} 중…`))
+    try {
+      const answer = await askSparkAi({ ...value, system: task.system, text })
+      result.value = answer
+      status.className = 'hwp-row hwp-row--muted hwp-ai__status'
+      status.textContent = `완료 · ${answer.length.toLocaleString()}자`
+    } catch (error) {
+      status.className = 'hwp-row hwp-row--error hwp-ai__status'
+      status.textContent = error.message || 'AI에 물어보지 못했습니다.'
+    } finally {
+      taskButtons.forEach((button) => { button.disabled = false })
+    }
+  }
+
+  for (const task of AI_TASKS) {
+    const button = el(
+      'button',
+      { type: 'button', class: 'hwp-ai__task', onclick: () => void runTask(task) },
+      el('span', { class: 'hwp-ai__task-label', text: task.label }),
+      el('span', { class: 'hwp-ai__task-hint', text: task.hint }),
+    )
+    taskButtons.push(button)
+  }
+
+  const content = el(
+    'div',
+    { class: 'hwp-stack hwp-ai' },
+    el('p', {
+      class: 'hwp-note',
+      text: '내 API 키로 스파크를 부릅니다. 키는 이 브라우저(localStorage)에만 저장되고, 다듬기를 누를 때 이 글만 AI 서비스로 보냅니다.',
+    }),
+    el(
+      'div',
+      { class: 'hwp-ai__config' },
+      el('label', { class: 'hwp-field' }, el('span', { class: 'hwp-field__label', text: '서비스' }), providerSelect),
+      el('label', { class: 'hwp-field' }, el('span', { class: 'hwp-field__label', text: '모델 ID' }), modelInput),
+      el(
+        'label',
+        { class: 'hwp-field' },
+        el('span', { class: 'hwp-field__label', text: 'API 키' }),
+        keyInput,
+        keyHint,
+      ),
+      el('div', { class: 'hwp-row' }, sheetButton('설정 저장', saveConfig, 'plain')),
+    ),
+    el('div', { class: 'hwp-section-label', text: '다듬을 글' }),
+    source,
+    el(
+      'div',
+      { class: 'hwp-row' },
+      sheetButton('선택 영역 불러오기', loadSelection, 'plain'),
+      sheetButton('전체 문서 불러오기', loadDocument, 'plain'),
+      sheetButton('지우기', () => { source.value = ''; result.value = '' }, 'plain'),
+    ),
+    el('div', { class: 'hwp-ai__tasks' }, taskButtons),
+    status,
+    el('div', { class: 'hwp-section-label', text: '결과' }),
+    result,
+    el(
+      'div',
+      { class: 'hwp-row' },
+      sheetButton('복사', async () => {
+        const copied = await copyText(result.value)
+        say(copied ? 'AI 결과를 복사했습니다.' : '복사하지 못했습니다.', 5000)
+      }, 'plain'),
+      sheetButton('커서 위치에 삽입', () => {
+        const api = host()
+        if (!api || !api.insertTextAtCaret) {
+          say('편집기를 불러오는 중입니다.')
+          return
+        }
+        const outcome = api.insertTextAtCaret(result.value)
+        if (!outcome || outcome.ok === false) {
+          say((outcome && outcome.message) || '글자를 넣지 못했습니다.', 6000)
+          return
+        }
+        closeSheet()
+        say('AI 결과를 커서 위치에 넣었습니다.', 6000)
+      }, 'primary'),
+    ),
+    el('p', {
+      class: 'hwp-note',
+      text: '"커서 위치에 삽입"은 지금 커서 자리에 결과를 그대로 넣습니다(되돌리기 가능). 원문을 바꾸려면 먼저 문서에서 범위를 잡아 두세요.',
+    }),
+  )
+
+  openSheet({ title: '✨ 스파크 AI', content, wide: true })
 }
 
 // ─────────────────────────────────────────────────────────────

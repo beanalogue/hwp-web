@@ -338,6 +338,20 @@ export async function linkFor(fileId) {
   return call('link', { fileId })
 }
 
+/** 문서 상태 배지 — '없음'은 빈 문자열. 응답은 {ok, fileId, status:{status,at,by}|null}. */
+export const STATUS_LABELS = { draft: '작성중', review: '검토요청', signed: '서명완료' }
+export const STATUS_ORDER = ['', 'draft', 'review', 'signed']
+
+export function nextStatus(current) {
+  const value = current || ''
+  const index = STATUS_ORDER.indexOf(value)
+  return STATUS_ORDER[(index < 0 ? 0 : index + 1) % STATUS_ORDER.length]
+}
+
+export async function setStatus(fileId, status) {
+  return call('status', { fileId, status: status || '' })
+}
+
 export async function makeFolder(parentId, name) {
   return call('mkdir', { parentId: parentId || '', name })
 }
