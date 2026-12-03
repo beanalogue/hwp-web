@@ -737,19 +737,24 @@
     touch-action: pan-x pan-y;
   }
 
-  /* 편집기 자체 메뉴·도구·서식 막대는 '간단 화면'에서 숨긴다 */
-  .hwp-simple #menu-bar,
-  .hwp-simple #icon-toolbar,
-  .hwp-simple #style-bar,
-  .hwp-simple #ruler-corner,
-  .hwp-simple #h-ruler,
-  .hwp-simple #v-ruler {
-    display: none !important;
-  }
+}
 
-  .hwp-simple #status-bar {
-    min-height: 28px;
-  }
+/*
+ * 편집기 자체 메뉴·도구·서식 막대는 '간단 화면'에서 숨긴다.
+ * 넓이 기준(≤640px)뿐 아니라 가로로 든 휴대폰처럼 세로가 짧은 화면에서도 같은 클래스를
+ * 쓰므로 미디어 질의 밖에 둔다.
+ */
+.hwp-simple #menu-bar,
+.hwp-simple #icon-toolbar,
+.hwp-simple #style-bar,
+.hwp-simple #ruler-corner,
+.hwp-simple #h-ruler,
+.hwp-simple #v-ruler {
+  display: none !important;
+}
+
+.hwp-simple #status-bar {
+  min-height: 28px;
 }
 
 @media (min-width: 641px) {
