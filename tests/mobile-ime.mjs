@@ -212,7 +212,39 @@ async function main() {
     await page.waitForTimeout(250)
     check('조합 끝이 빠져도 한2(엉뚱한 자리 아님)', (await documentText()) === '한2', await documentText())
 
-    // ── 8. 화면(휴대폰) ────────────────────────────────────
+    // ── 8. 조합 글자 뒤 `-` (compositionend 유실·버퍼에 이전 조합 포함) ──
+    //    예전에는 버퍼 전체('한-')를 다시 넣어 '한한-'이 되었다.
+    await blank()
+    await cdp.send('Input.imeSetComposition', { text: '한', selectionStart: 1, selectionEnd: 1 })
+    await page.waitForTimeout(150)
+    await fireInput('한-', { data: '-' })
+    await page.waitForTimeout(250)
+    check('조합 끝이 빠진 - 입력도 한-(중복 없음)', (await documentText()) === '한-', await documentText())
+
+    // ── 9. 글자 입력 → `-` → 다른 위치 클릭 → 입력 ─────────────
+    await blank()
+    await compose(['가', '가나'])
+    await typeChar('-')
+    await page.waitForTimeout(200)
+    const canvasBox = await page.locator('#scroll-content canvas').first().boundingBox()
+    await page.touchscreen.tap(canvasBox.x + canvasBox.width * 0.9, canvasBox.y + canvasBox.height * 0.22)
+    await page.waitForTimeout(400)
+    await typeChar('다')
+    await page.waitForTimeout(300)
+    check('입력→-→다른 곳 클릭→입력(가나-다)', (await documentText()) === '가나-다', await documentText())
+
+    // ── 10. 캐럿 이동 뒤 IME가 직전 글자를 되돌려 보내는 경우 ─────
+    await blank()
+    await compose(['한'])
+    await page.waitForTimeout(200)
+    const canvasBox2 = await page.locator('#scroll-content canvas').first().boundingBox()
+    await page.touchscreen.tap(canvasBox2.x + canvasBox2.width * 0.85, canvasBox2.y + canvasBox2.height * 0.22)
+    await page.waitForTimeout(400)
+    await fireInput('한', { data: null })
+    await page.waitForTimeout(250)
+    check('캐럿 이동 뒤 되돌아온 버퍼는 다시 넣지 않음', (await documentText()) === '한', await documentText())
+
+    // ── 11. 화면(휴대폰) ────────────────────────────────────
     const bar = await page.locator('#hwp-file-bar').boundingBox()
     check('휴대폰 파일 바 한 줄(≤50px)', bar && bar.height <= 50 && bar.width <= 412, JSON.stringify(bar))
     const logo = await page.locator('#hwp-file-bar .hwp-file-bar__mark').count()

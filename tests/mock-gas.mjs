@@ -16,6 +16,7 @@ const APP = resolve(new URL('..', import.meta.url).pathname)
 const STORE = join(APP, 'artifacts', 'mock-drive')
 const SAMPLE_HWP = process.env.SAMPLE || '/workspace/documents/lim-alcohol-cp/임상전문가_자문의견서_권찬영.hwp'
 const SAMPLE_HWPX = join(APP, 'artifacts', 'saved.hwpx')
+const SAMPLE_DOCX = join(APP, 'tests', 'fixtures', 'docx-sample.docx')
 const SENSITIVE_NAME = '첨부파일 2_전문가활용비 서식_기본기입(서명).hwp'
 
 const users = new Map([
@@ -24,6 +25,7 @@ const users = new Map([
 ])
 const sessions = new Map()
 const files = new Map() // id -> { id, name, folderId, bytes, modifiedTime, versions: [] }
+const statuses = new Map() // fileId -> { status, at, by }
 const folders = new Map([
   ['root', { id: 'root', name: 'S&R_HWP_공유문서함', parent: null }],
   ['f-shared', { id: 'f-shared', name: '공용폴더', parent: 'root' }],
@@ -56,6 +58,11 @@ async function seed() {
   }
   try {
     await add('임상전문가_활용비_서식.hwpx', await readFile(SAMPLE_HWPX), 'f-lab')
+  } catch {
+    /* optional */
+  }
+  try {
+    await add('연구계획서_초안.docx', await readFile(SAMPLE_DOCX), 'f-shared')
   } catch {
     /* optional */
   }
@@ -106,13 +113,18 @@ function fileMeta(f) {
     name: f.name,
     size: f.bytes.length,
     modifiedTime: f.modifiedTime,
-    mimeType: /\.hwpx$/i.test(f.name) ? 'application/hwp+zip' : 'application/x-hwp',
+    mimeType: /\.hwpx$/i.test(f.name)
+      ? 'application/hwp+zip'
+      : /\.docx$/i.test(f.name)
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : 'application/x-hwp',
     url: `https://drive.google.com/file/d/${f.id}/view`,
+    status: statuses.get(f.id) || null,
   }
 }
 
 function isDoc(name) {
-  return /\.(hwp|hwpx|hml)$/i.test(String(name || ''))
+  return /\.(hwp|hwpx|hml|docx)$/i.test(String(name || ''))
 }
 
 function folderSummary(user, folderId) {
@@ -167,7 +179,7 @@ function requireFile(user, fileId) {
 
 function handle(body) {
   const action = String(body.action || '')
-  if (action === 'ping') return { ok: true, name: 'S&R_HWP_공유문서함', version: 2 }
+  if (action === 'ping') return { ok: true, name: 'S&R_HWP_공유문서함', version: 4 }
   if (action === 'login') {
     const id = String(body.id || '').trim().toLowerCase()
     const user = users.get(id)
@@ -218,7 +230,7 @@ function handle(body) {
     const bytes = Buffer.from(String(body.data || ''), 'base64')
     const name = String(body.name || '')
     if (!bytes.length) return fail('MISSING_FIELDS', '저장할 내용이 없습니다.')
-    if (!isDoc(name)) return fail('BAD_NAME', 'HWP·HWPX·HML 확장자로 저장해 주세요.')
+    if (!isDoc(name)) return fail('BAD_NAME', 'HWP·HWPX·HML·Word(.docx) 확장자로 저장해 주세요.')
     if (body.mode === 'overwrite' && body.fileId) {
       const found = requireFile(user, body.fileId)
       if (found.error) return found.error
@@ -249,6 +261,21 @@ function handle(body) {
     const found = requireFile(user, body.fileId)
     if (found.error) return found.error
     return { ok: true, url: `https://drive.google.com/file/d/${found.file.id}/view`, access: 'PRIVATE' }
+  }
+  if (action === 'status') {
+    const found = requireFile(user, body.fileId)
+    if (found.error) return found.error
+    const status = String(body.status || '').trim()
+    if (status && !['draft', 'review', 'signed'].includes(status)) {
+      return fail('BAD_STATUS', `알 수 없는 문서 상태입니다: ${status}`)
+    }
+    if (!status) {
+      statuses.delete(found.file.id)
+      return { ok: true, fileId: found.file.id, status: null }
+    }
+    const entry = { status, at: new Date().toISOString(), by: user.id }
+    statuses.set(found.file.id, entry)
+    return { ok: true, fileId: found.file.id, status: entry }
   }
   if (action === 'mkdir') {
     const found = requireFolder(user, body.parentId)
@@ -296,6 +323,7 @@ function handle(body) {
     if (found.error) return found.error
     const file = found.file
     files.delete(file.id)
+    statuses.delete(file.id)
     return { ok: true, trashed: 'file', id: file.id, name: file.name }
   }
   if (action === 'search') {
@@ -382,7 +410,7 @@ export async function startMockDrive({ port = 8792 } = {}) {
     res.end(JSON.stringify(result))
   })
   await new Promise((done) => server.listen(port, '127.0.0.1', done))
-  return { server, files, folders, url: `http://127.0.0.1:${port}/exec` }
+  return { server, files, folders, statuses, url: `http://127.0.0.1:${port}/exec` }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

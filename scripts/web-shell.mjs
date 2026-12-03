@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const SHELL_FILES = ['tablet-bar.js', 'tablet-bar.css', 'drive.js']
+const SHELL_FILES = ['tablet-bar.js', 'tablet-bar.css', 'drive.js', 'docx-export.js']
 /**
  * 껍데기가 필요할 때만 불러오는 브라우저용 라이브러리 — npm 패키지의 배포판을 dist 로 옮긴다.
  * (Word .docx 변환 mammoth · 글자 비교 diff, diff2html. 모두 MIT/BSD, 고지 파일도 함께 간다.)
@@ -27,6 +27,11 @@ export const VENDOR_FILES = [
   ['node_modules/diff2html/bundles/js/diff2html.min.js', 'diff2html.min.js'],
   ['node_modules/diff2html/bundles/css/diff2html.min.css', 'diff2html.min.css'],
   ['node_modules/diff2html/LICENSE.md', 'LICENSE-diff2html.txt'],
+  // HWPX → Word(.docx) 내보내기 — 필요할 때만 불러온다(docx 는 JSZip 을 품고 있다).
+  ['node_modules/jszip/dist/jszip.min.js', 'jszip.min.js'],
+  ['node_modules/jszip/LICENSE.markdown', 'LICENSE-jszip.txt'],
+  ['node_modules/docx/dist/index.iife.js', 'docx.iife.js'],
+  ['node_modules/docx/LICENSE', 'LICENSE-docx.txt'],
 ]
 const BRAND_DIR = join(APP, 'shell', 'brand')
 const TEMPLATE_DIR = join(APP, 'shell', 'templates')

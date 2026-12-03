@@ -126,7 +126,7 @@ function stampValue() {
     hash.update(readFileSync(join(PLUGIN_DIR, file)))
   }
   hash.update(readFileSync(WHEEL_ZOOM))
-  for (const file of ['tablet-bar.js', 'tablet-bar.css', 'drive.js']) {
+  for (const file of ['tablet-bar.js', 'tablet-bar.css', 'drive.js', 'docx-export.js']) {
     hash.update(readFileSync(join(APP, 'shell', file)))
   }
   for (const [source, name] of VENDOR_FILES) {

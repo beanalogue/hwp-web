@@ -1671,3 +1671,161 @@
   min-height: 32px;
   font-size: 12px;
 }
+
+/* ─── 문서 상태 배지 (작성중 · 검토요청 · 서명완료) ───────── */
+
+.hwp-badge {
+  flex: 0 0 auto;
+  align-self: center;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-text-muted, #666666);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.hwp-badge.is-empty {
+  border-style: dashed;
+  border-color: var(--ui-border, #c9c9c9);
+  color: var(--ui-text-muted, #8a8a8a);
+  font-weight: 500;
+}
+
+.hwp-badge--draft {
+  border-color: #efd393;
+  background: #fff3d6;
+  color: #8a5b00;
+}
+
+.hwp-badge--review {
+  border-color: #b9cdf3;
+  background: #e3edff;
+  color: #1f4c9a;
+}
+
+.hwp-badge--signed {
+  border-color: #a9dcbb;
+  background: #e2f5e8;
+  color: #1f6b36;
+}
+
+.hwp-file .hwp-badge {
+  margin-left: 2px;
+}
+
+.hwp-file-bar__status {
+  margin: 0 4px 0 2px;
+}
+
+.hwp-file-bar__status[hidden] {
+  display: none;
+}
+
+:root[data-theme-effective='dark'] .hwp-badge--draft {
+  border-color: #7a5a10;
+  background: #3a2d0c;
+  color: #ffd88a;
+}
+
+:root[data-theme-effective='dark'] .hwp-badge--review {
+  border-color: #2f4f86;
+  background: #17263f;
+  color: #a9c4f5;
+}
+
+:root[data-theme-effective='dark'] .hwp-badge--signed {
+  border-color: #2c5f3d;
+  background: #142b1d;
+  color: #9fe0b4;
+}
+
+@media (max-width: 640px) {
+  /* 휴대폰 막대는 한 줄을 지켜야 해서 상태 배지는 문서함 목록에서 본다 */
+  .hwp-file-bar__status {
+    display: none;
+  }
+}
+
+/* ─── ✨ 스파크 AI ─────────────────────────────────────── */
+
+.hwp-field__hint {
+  color: var(--ui-text-muted, #888888);
+  font-size: 12px;
+}
+
+.hwp-ai__config {
+  display: grid;
+  gap: 10px;
+}
+
+@media (min-width: 641px) {
+  .hwp-ai__config {
+    grid-template-columns: 1fr 1fr;
+    align-items: end;
+  }
+}
+
+.hwp-ai__text {
+  width: 100%;
+  min-height: 110px;
+  resize: vertical;
+  line-height: 1.5;
+  font-family: inherit;
+}
+
+.hwp-ai__result {
+  background: var(--ui-surface-sunken, #f7f7f6);
+}
+
+.hwp-ai__tasks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hwp-ai__task {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  min-height: 54px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border, #d5d5d5);
+  border-radius: 10px;
+  background: var(--ui-surface-raised, #fafafa);
+  color: var(--ui-text, #333333);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hwp-ai__task:hover:not(:disabled) {
+  border-color: #182c2e;
+}
+
+.hwp-ai__task:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.hwp-ai__task-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hwp-ai__task-hint {
+  color: var(--ui-text-muted, #888888);
+  font-size: 12px;
+}
+
+.hwp-ai__status {
+  min-height: 20px;
+}
