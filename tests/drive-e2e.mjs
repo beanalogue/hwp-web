@@ -422,6 +422,23 @@ async function main() {
     await phone.screenshot({ path: join(OUT, 'phone-13b-signature.png') })
     report.screenshots.push('phone-13b-signature.png')
 
+    // 저장된 서명 원탭 재사용
+    await phone.locator('#hwp-file-bar .hwp-file-bar__menu').click()
+    await phone.waitForSelector('.hwp-sheet .hwp-menu', { timeout: 10000 })
+    await phone.locator('.hwp-sheet .hwp-menu__item[data-item="signature"]').click()
+    await phone.waitForSelector('.hwp-sign__saved', { timeout: 10000 })
+    const savedPreview = await phone.locator('.hwp-sign__preview').count()
+    await phone.locator('.hwp-sign__saved button', { hasText: '이 서명 넣기' }).click()
+    await phone.waitForFunction(
+      () => /서명을 커서 자리에 넣었습니다|넣지 못했습니다/.test(
+        document.querySelector('#hwp-file-bar .hwp-file-bar__message')?.textContent || '',
+      ),
+      { timeout: 20000 },
+    )
+    const reuseMessage = await phone.locator('#hwp-file-bar .hwp-file-bar__message').innerText()
+    check('저장된 서명을 다시 열어 원탭으로 넣는다', savedPreview === 1 && /넣었습니다/.test(reuseMessage), reuseMessage)
+    await closeSheet(phone)
+
     // 자주 쓰는 문구 넣기
     await phone.locator('#hwp-file-bar .hwp-file-bar__menu').click()
     await phone.waitForSelector('.hwp-sheet .hwp-menu', { timeout: 10000 })
