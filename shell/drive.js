@@ -16,6 +16,7 @@ export const BUILTIN_ENDPOINT =
 const ENDPOINT_KEY = 'hwp-web:drive:endpoint'
 const SESSION_KEY = 'hwp-web:drive:session'
 const REMEMBER_KEY = 'hwp-web:drive:remember'
+const TAB_ONLY_MARK = 'hwp-web:drive:tab-only'
 const RECENT_KEY = 'hwp-web:drive:recent'
 const RECENT_MAX = 5
 const REQUEST_TIMEOUT_MS = 90000
@@ -131,6 +132,29 @@ export function clearSession() {
   saveSession(null)
 }
 
+function markTabOnly(value) {
+  try {
+    if (value) localStorage.setItem(TAB_ONLY_MARK, '1')
+    else localStorage.removeItem(TAB_ONLY_MARK)
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * 지난번 로그인이 '이 탭에서만'(로그인 유지 끔)이었는지 — 한 번 읽고 지운다.
+ * 공용 기기로 보고 그때 남은 임시저장(복구본)을 지우는 신호로 쓴다.
+ */
+export function takeTabOnlyMark() {
+  try {
+    const value = localStorage.getItem(TAB_ONLY_MARK) === '1'
+    localStorage.removeItem(TAB_ONLY_MARK)
+    return value
+  } catch {
+    return false
+  }
+}
+
 export function currentUser() {
   const active = session()
   return active ? active.user || null : null
@@ -238,8 +262,10 @@ export async function ping() {
  * @param {boolean} [remember] true면 localStorage(30일), false면 sessionStorage(탭을 닫으면 로그아웃)
  */
 export async function login(id, pw, remember = rememberDefault()) {
-  const result = await call('login', { id, pw }, { token: '' })
+  // 서버 토큰도 함께 맞춘다 — 유지를 끄면 1일짜리 토큰을 받는다.
+  const result = await call('login', { id, pw, keepLoggedIn: Boolean(remember) }, { token: '' })
   setRememberDefault(Boolean(remember))
+  markTabOnly(!remember)
   saveSession(
     {
       token: result.token,
@@ -257,6 +283,7 @@ export async function login(id, pw, remember = rememberDefault()) {
 export async function logout() {
   const active = session()
   clearSession()
+  markTabOnly(false)
   if (!active) return
   try {
     await call('logout', {}, { token: active.token, timeout: 15000 })
@@ -337,6 +364,16 @@ export async function addUser({ id, pw, name, role }) {
 
 export async function resetPassword({ id, pw }) {
   return call('resetpw', { id, pw })
+}
+
+/** 관리자: 계정 사용 중지(active=false) / 다시 사용(active=true). */
+export async function setUserActive({ id, active }) {
+  return call('active', { id, active: Boolean(active) })
+}
+
+/** 관리자: 계정 삭제(아이디·비밀번호 제거, 그 계정의 세션 종료). */
+export async function deleteUser({ id }) {
+  return call('deluser', { id })
 }
 
 // ── 바이트 ↔ base64 (HWP는 수 MB라 한 번에 String.fromCharCode를 쓰지 않는다) ──

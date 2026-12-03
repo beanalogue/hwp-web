@@ -1,21 +1,20 @@
 {
-  "name": "HWP 웹 편집기",
-  "short_name": "HWP",
-  "description": "브라우저에서 HWP/HWPX 문서를 열고 고치는 웹 편집기",
+  "name": "S&R Lab 문서실",
+  "short_name": "S&R 문서실",
+  "description": "S&R Lab 연구실 문서함 — 브라우저에서 HWP·HWPX 문서를 열고 고치는 웹 편집기",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "%BASE%",
   "scope": "%BASE%",
   "display": "standalone",
   "orientation": "any",
-  "theme_color": "#2b6cb0",
-  "background_color": "#ffffff",
+  "theme_color": "#182C2E",
+  "background_color": "#F4F3EE",
   "icons": [
-    { "src": "%BASE%icons/icon-128.png", "sizes": "128x128", "type": "image/png" },
-    { "src": "%BASE%icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "%BASE%icons/icon-256.png", "sizes": "256x256", "type": "image/png" },
-    { "src": "%BASE%icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "%BASE%icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "%BASE%shell/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "%BASE%shell/brand/icon-256.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "%BASE%shell/brand/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "%BASE%shell/brand/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ],
   "file_handlers": [
     {

@@ -15,6 +15,18 @@ const PENDING_TEXT = '편집기를 불러오는 중입니다…'
 const SIMPLE_KEY = 'hwp-web:simple-chrome'
 const SIGNATURE_KEY = 'hwp-web:signature'
 const PHRASES_KEY = 'hwp-web:phrases'
+/** S&R Lab 브랜드 — 로고는 build가 shell/brand/로 함께 내보낸다. */
+const BRAND = {
+  name: 'S&R Lab 문서실',
+  logo: new URL('./brand/logo-96.png', import.meta.url).href,
+}
+/** 새 문서 시트에 놓는 연구실 기본 서식 — 파일은 shell/templates/에 있다. */
+const TEMPLATES = [
+  { file: '', label: '빈 문서', hint: 'A4 · 기본 서식', mark: '＋' },
+  { file: 'srlab-gongmun.hwpx', label: 'S&R Lab 공문·보고서', hint: '제목 · 수신 · 본문 · 발신', mark: '文' },
+  { file: 'srlab-meeting.hwpx', label: '회의록', hint: '일시 · 참석 · 안건 · 결정', mark: '議' },
+  { file: 'srlab-consult.hwpx', label: '임상전문가 자문의견서', hint: '자문 개요 · 의견 · 서명', mark: '診' },
+]
 /** 서명 기본 너비 — 45mm(1mm = 7200/25.4 HWPUNIT) */
 const SIGNATURE_WIDTH_HU = Math.round((45 / 25.4) * 7200)
 
@@ -426,7 +438,12 @@ function buildBar(api) {
     onclick: () => openMenuSheet(),
   })
 
-  const brand = el('span', { class: 'hwp-file-bar__brand', text: 'HWP' })
+  const brand = el(
+    'span',
+    { class: 'hwp-file-bar__brand', title: BRAND.name, 'aria-label': BRAND.name },
+    el('img', { class: 'hwp-file-bar__mark', src: BRAND.logo, alt: '' }),
+    el('span', { class: 'hwp-file-bar__word', text: '문서실' }),
+  )
 
   barDocLabel = el('span', {
     class: 'hwp-file-bar__doc',
@@ -450,6 +467,7 @@ function buildBar(api) {
     button.addEventListener('click', () => {
       button.blur()
       if (action.id === 'drive:open') openDriveSheet({ mode: 'open' })
+      else if (action.id === 'file:new-doc') openTemplateSheet()
       else runCommand(action.id)
     })
     buttons.set(action.id, button)
@@ -668,9 +686,16 @@ function openLoginSheet({ next } = {}) {
     content: el(
       'div',
       {},
+      el(
+        'div',
+        { class: 'hwp-brandhero' },
+        el('img', { class: 'hwp-brandhero__logo', src: BRAND.logo, alt: '' }),
+        el('div', { class: 'hwp-brandhero__name', text: BRAND.name }),
+        el('div', { class: 'hwp-brandhero__sub', text: '연구실 공유문서함 S&R_HWP_공유문서함' }),
+      ),
       el('p', {
         class: 'hwp-note',
-        text: '연구실 공유문서함(S&R_HWP_공유문서함)에 들어가려면 연구실에서 받은 아이디로 로그인하세요. 내 개인 폴더와 공용폴더가 함께 보입니다.',
+        text: '연구실에서 받은 아이디로 로그인하세요. 내 개인 폴더와 공용폴더가 함께 보입니다.',
       }),
       form,
     ),
@@ -719,6 +744,13 @@ function openAccountSheet() {
 
   const actions = [sheetButton('로그아웃', async () => {
     await drive.logout()
+    // 공용 기기로 남기지 않는다 — 이 기기의 임시저장(복구본)도 함께 지운다.
+    try {
+      const api = host()
+      if (api && api.autosave) await api.autosave.clear()
+    } catch {
+      /* ignore */
+    }
     currentDriveFile = null
     updateAccountButton()
     closeSheet()
@@ -781,14 +813,13 @@ function usersSection() {
   const refresh = async () => {
     try {
       const result = await drive.listUsers()
+      const me = drive.currentUser()
       listNode.replaceChildren(
-        ...result.users.map((user) =>
-          el(
-            'div',
-            { class: 'hwp-user' },
-            el('span', { class: 'hwp-user__id', text: user.id }),
-            el('span', { class: 'hwp-user__name', text: user.name || '' }),
-            el('span', { class: 'hwp-user__role', text: user.role === 'admin' ? '관리자' : '연구원' }),
+        ...result.users.map((user) => {
+          const protectedAccount = user.id === 'admin' || (me && user.id === me.id)
+          const actions = el(
+            'span',
+            { class: 'hwp-user__actions' },
             el('button', {
               type: 'button',
               class: 'hwp-link',
@@ -806,8 +837,71 @@ function usersSection() {
                 }
               },
             }),
-          ),
-        ),
+            protectedAccount
+              ? null
+              : el('button', {
+                  type: 'button',
+                  class: 'hwp-link',
+                  text: user.disabled ? '다시 사용' : '비활성화',
+                  onclick: async () => {
+                    if (!user.disabled) {
+                      const ok = await askConfirm({
+                        title: '계정 비활성화',
+                        message: `${user.id} 님의 로그인을 지금 막을까요? 지금 열려 있는 세션도 모두 끊깁니다. 개인 폴더의 문서는 그대로 남고, 언제든 '다시 사용'으로 되돌릴 수 있습니다.`,
+                        confirmLabel: '비활성화',
+                      })
+                      if (!ok) return
+                    }
+                    try {
+                      await drive.setUserActive({ id: user.id, active: Boolean(user.disabled) })
+                      status.className = 'hwp-row hwp-row--ok'
+                      status.textContent = user.disabled
+                        ? `${user.id} 님을 다시 사용할 수 있게 했습니다.`
+                        : `${user.id} 님의 로그인을 막았습니다.`
+                      void refresh()
+                    } catch (error) {
+                      status.className = 'hwp-row hwp-row--error'
+                      status.textContent = error.message || '바꾸지 못했습니다.'
+                    }
+                  },
+                }),
+            protectedAccount
+              ? null
+              : el('button', {
+                  type: 'button',
+                  class: 'hwp-link hwp-link--danger',
+                  text: '삭제',
+                  onclick: async () => {
+                    const ok = await askConfirm({
+                      title: '계정 삭제',
+                      message: `${user.id} 님의 계정을 지울까요? 아이디·비밀번호가 사라지고 로그인할 수 없게 됩니다. 개인 폴더의 문서는 지우지 않습니다. 이 작업은 되돌릴 수 없습니다.`,
+                      confirmLabel: '삭제',
+                    })
+                    if (!ok) return
+                    try {
+                      await drive.deleteUser({ id: user.id })
+                      status.className = 'hwp-row hwp-row--ok'
+                      status.textContent = `${user.id} 계정을 삭제했습니다.`
+                      void refresh()
+                    } catch (error) {
+                      status.className = 'hwp-row hwp-row--error'
+                      status.textContent = error.message || '삭제하지 못했습니다.'
+                    }
+                  },
+                }),
+          )
+          return el(
+            'div',
+            { class: `hwp-user${user.disabled ? ' is-disabled' : ''}` },
+            el('span', { class: 'hwp-user__id', text: user.id }),
+            el('span', { class: 'hwp-user__name', text: user.name || '' }),
+            el('span', {
+              class: 'hwp-user__role',
+              text: `${user.role === 'admin' ? '관리자' : '연구원'}${user.disabled ? ' · 사용 중지' : ''}`,
+            }),
+            actions,
+          )
+        }),
       )
     } catch (error) {
       listNode.replaceChildren(el('div', { class: 'hwp-row hwp-row--error', text: error.message || '계정을 불러오지 못했습니다.' }))
@@ -856,6 +950,60 @@ function usersSection() {
       status,
     ),
   )
+}
+
+// ─────────────────────────────────────────────────────────────
+// 새 문서 — 연구실 자주 쓰는 서식
+// ─────────────────────────────────────────────────────────────
+
+/** 새 문서 시트 — 빈 문서이거나 연구실 기본 서식 중 하나로 시작한다. */
+function openTemplateSheet() {
+  const start = async (tpl) => {
+    try {
+      const url = new URL(`./templates/${tpl.file}`, import.meta.url)
+      const response = await fetch(url)
+      if (!response.ok) throw new Error('서식 파일을 불러오지 못했습니다.')
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      const api = host()
+      if (!api) throw new Error('편집기가 준비되지 않았습니다.')
+      const name = `${tpl.label}.hwpx`
+      const opened = await openDocumentBytes(api, bytes, name)
+      if (!opened) throw new Error('서식을 여는 데 실패했습니다. 다시 시도해 주세요.')
+      currentDriveFile = null
+      say(`‘${tpl.label}’ 서식으로 시작합니다.`, 5000)
+      setTimeout(() => {
+        if (isPhone()) runCommand('view:zoom-fit-width')
+      }, 900)
+    } catch (error) {
+      say(error.message || '서식을 열지 못했습니다.', 6000)
+    }
+  }
+  const pick = (tpl) => {
+    closeSheet()
+    if (!tpl.file) {
+      runCommand('file:new-doc')
+      return
+    }
+    if (isDirty()) askBeforeReplace(() => void start(tpl))
+    else void start(tpl)
+  }
+  const content = el('div', { class: 'hwp-templates' })
+  for (const tpl of TEMPLATES) {
+    content.append(
+      el(
+        'button',
+        { type: 'button', class: 'hwp-template', onclick: () => pick(tpl) },
+        el('span', { class: 'hwp-template__mark', text: tpl.mark }),
+        el(
+          'span',
+          { class: 'hwp-template__text' },
+          el('span', { class: 'hwp-template__label', text: tpl.label }),
+          el('span', { class: 'hwp-template__hint', text: tpl.hint }),
+        ),
+      ),
+    )
+  }
+  openSheet({ title: '새 문서', content, wide: true })
 }
 
 function openSettingsSheet() {
@@ -922,6 +1070,7 @@ function openDriveSheet(options = { mode: 'open' }) {
     searchToken: 0,
   }
   const bodyNode = el('div', { class: 'hwp-drive__body' })
+  const draftsBox = el('div', { class: 'hwp-recent hwp-resume' })
   const recentBox = el('div', { class: 'hwp-recent' })
   const searchInput = el('input', {
     type: 'search',
@@ -935,6 +1084,7 @@ function openDriveSheet(options = { mode: 'open' }) {
     'div',
     { class: 'hwp-drive' },
     searchInput,
+    draftsBox,
     recentBox,
     searchStatus,
     bodyNode,
@@ -982,7 +1132,7 @@ function openDriveSheet(options = { mode: 'open' }) {
       const result = await drive.list(state.folderId)
       state.result = result
       state.trail = result.path || []
-      renderRecent()
+      refreshSidebars()
       render()
     } catch (error) {
       if (error.code === 'SESSION_EXPIRED') {
@@ -994,6 +1144,63 @@ function openDriveSheet(options = { mode: 'open' }) {
         el('div', { class: 'hwp-row' }, sheetButton('다시 시도', () => void refresh())),
       )
     }
+  }
+
+  // ── 마지막 작업 이어쓰기 (이 기기의 임시저장) ─────────────
+  const restoreDraft = async (draft) => {
+    const autosave = host() && host().autosave
+    if (!autosave) return
+    try {
+      const result = await autosave.restore(draft.id)
+      if (!result || !result.ok) throw new Error((result && result.message) || '복구하지 못했습니다.')
+      currentDriveFile = null
+      say(`‘${draft.fileName || '문서'}’ 마지막 작업을 이어서 열었습니다.`, 5000)
+      setTimeout(() => {
+        if (isPhone()) runCommand('view:zoom-fit-width')
+      }, 900)
+    } catch (error) {
+      say(error.message || '복구하지 못했습니다.', 6000)
+    }
+  }
+  const resumeDraft = (draft) => {
+    closeSheet()
+    if (isDirty()) askBeforeReplace(() => void restoreDraft(draft))
+    else void restoreDraft(draft)
+  }
+  const renderDrafts = async () => {
+    const autosave = host() && host().autosave
+    draftsBox.hidden = true
+    draftsBox.replaceChildren()
+    if (!autosave || state.query) return
+    let drafts = []
+    try {
+      drafts = await autosave.drafts()
+    } catch {
+      return
+    }
+    drafts = (drafts || [])
+      .filter((draft) => draft && draft.data && draft.data.byteLength > 0)
+      .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))
+      .slice(0, 3)
+    if (drafts.length === 0) return
+    draftsBox.hidden = false
+    draftsBox.append(el('span', { class: 'hwp-recent__label', text: '마지막 작업 이어쓰기' }))
+    const list = el('div', { class: 'hwp-resume__list' })
+    for (const draft of drafts) {
+      const when = draft.savedAt ? drive.formatTime(new Date(draft.savedAt).toISOString()) : ''
+      list.append(
+        el(
+          'button',
+          { type: 'button', class: 'hwp-resume__item', onclick: () => resumeDraft(draft) },
+          el('span', { class: 'hwp-resume__name', text: draft.fileName || '제목 없는 문서' }),
+          el('span', {
+            class: 'hwp-resume__meta',
+            text: `${when}${when ? ' · ' : ''}${drive.formatSize(draft.byteLength)} · 이 기기에 임시저장`,
+          }),
+        ),
+      )
+    }
+    draftsBox.append(list)
   }
 
   // ── 최근 연 문서 ─────────────────────────────────────────
@@ -1019,6 +1226,11 @@ function openDriveSheet(options = { mode: 'open' }) {
       )
     }
     recentBox.append(strip)
+  }
+  // 임시저장 목록은 열 때마다 새로 읽는다(다른 탭에서 만든 복구본도 보이게).
+  const refreshSidebars = () => {
+    renderRecent()
+    void renderDrafts()
   }
 
   const openRecent = async (item) => {
@@ -1404,7 +1616,7 @@ function openDriveSheet(options = { mode: 'open' }) {
     content: el('div', {}, content, footer),
     wide: true,
   })
-  renderRecent()
+  refreshSidebars()
   void refresh()
 }
 
@@ -2039,6 +2251,27 @@ function installPinchZoom() {
 // 시작
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * 지난번 로그인이 '이 탭에서만'(로그인 유지 끔)이었다면 공용 기기로 보고
+ * 이 기기의 임시저장(복구본)을 지운다 — 다음 사람에게 남기지 않는다.
+ */
+async function maybeClearPublicDrafts() {
+  let tabOnly = false
+  try {
+    tabOnly = drive.takeTabOnlyMark()
+  } catch {
+    tabOnly = false
+  }
+  if (!tabOnly) return
+  const api = host()
+  if (!api || !api.autosave) return
+  try {
+    await api.autosave.clear()
+  } catch {
+    /* ignore */
+  }
+}
+
 function mount() {
   if (isEmbed()) return
   if (document.getElementById('hwp-file-bar')) return
@@ -2062,6 +2295,7 @@ function mount() {
     return
   }
   automationApi = api
+  void maybeClearPublicDrafts()
   const bar = buildBar(api)
   root.insertBefore(bar, root.firstChild)
   document.documentElement.classList.add('hwp-web-shell')

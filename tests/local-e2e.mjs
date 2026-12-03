@@ -201,9 +201,29 @@ async function main() {
     )
     check('편집기 자동화 표면(커맨드 레지스트리) 준비', true)
 
-    // ── 새 문서 ──
+    // ── 새 문서: 버튼은 서식 시트를 열고, '빈 문서'를 고르면 빈 문서가 뜬다 ──
     await page.locator('#hwp-file-bar button[data-cmd="file:new-doc"]').click()
+    await page.waitForSelector('.hwp-sheet:visible .hwp-template', { timeout: 15000 })
+    const templateLabels = await page.locator('.hwp-sheet:visible .hwp-template__label').allInnerTexts()
+    check(
+      '새 문서 시트에 빈 문서·연구실 서식이 있다',
+      templateLabels.length >= 4 && templateLabels[0].includes('빈 문서'),
+      templateLabels.join(' / '),
+    )
+    await page.locator('.hwp-sheet:visible .hwp-template', { hasText: '빈 문서' }).first().click()
     await page.waitForTimeout(2000)
+
+    // ── 연구실 서식으로 시작 ──
+    await page.locator('#hwp-file-bar button[data-cmd="file:new-doc"]').click()
+    await page.waitForSelector('.hwp-sheet:visible .hwp-template', { timeout: 15000 })
+    await page.locator('.hwp-sheet:visible .hwp-template', { hasText: '회의록' }).first().click()
+    await page.waitForFunction(() => document.title.includes('회의록'), { timeout: 30000 }).catch(() => {})
+    await page.waitForTimeout(2500)
+    check('회의록 서식으로 새 문서가 열린다', (await page.title()).includes('회의록'), await page.title())
+    await page.locator('#hwp-file-bar button[data-cmd="file:new-doc"]').click()
+    await page.waitForSelector('.hwp-sheet:visible .hwp-template', { timeout: 15000 })
+    await page.locator('.hwp-sheet:visible .hwp-template', { hasText: '빈 문서' }).first().click()
+    await page.waitForTimeout(1500)
     check('새 문서 버튼 → 빈 문서', (await page.title()).startsWith('새 문서'), await page.title())
     await page.screenshot({ path: join(OUT, 'tablet-01-empty.png'), fullPage: false })
 
