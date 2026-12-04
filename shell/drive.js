@@ -166,11 +166,31 @@ export function sessionIsTabOnly() {
   return Boolean(active && active.remembered === false)
 }
 
-// ── 최근 연 문서 (이 기기) ────────────────────────────────
+// ── 최근 연 문서 (이 기기 · 계정별) ───────────────────────
+//
+// 바로가기 목록은 기기에 남기되 **계정마다 따로** 둔다. 예전에는 한 칸(RECENT_KEY)뿐이라
+// 같은 태블릿에서 아이디만 바꿔도 앞 사람이 열었던 문서 이름이 그대로 보였다.
+// 계정 구분이 생기기 전에 쌓인 목록은 누구 것인지 알 수 없으므로 한 번 지운다.
+
+function recentKey() {
+  const user = currentUser()
+  return user && user.id ? `${RECENT_KEY}:${user.id}` : ''
+}
+
+function dropLegacyRecent() {
+  try {
+    if (localStorage.getItem(RECENT_KEY) !== null) localStorage.removeItem(RECENT_KEY)
+  } catch {
+    /* ignore */
+  }
+}
 
 export function recentFiles() {
+  dropLegacyRecent()
+  const key = recentKey()
+  if (!key) return []
   try {
-    const raw = localStorage.getItem(RECENT_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return []
     const list = JSON.parse(raw)
     return Array.isArray(list) ? list.filter((item) => item && item.id && item.name).slice(0, RECENT_MAX) : []
@@ -181,6 +201,8 @@ export function recentFiles() {
 
 export function rememberRecent(file, folderId) {
   if (!file || !file.id) return
+  const key = recentKey()
+  if (!key) return
   try {
     const item = {
       id: file.id,
@@ -190,16 +212,18 @@ export function rememberRecent(file, folderId) {
     }
     const list = recentFiles().filter((entry) => entry.id !== item.id)
     list.unshift(item)
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX)))
+    localStorage.setItem(key, JSON.stringify(list.slice(0, RECENT_MAX)))
   } catch {
     /* ignore */
   }
 }
 
 export function forgetRecent(fileId) {
+  const key = recentKey()
+  if (!key) return
   try {
     const list = recentFiles().filter((entry) => entry.id !== fileId)
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list))
+    localStorage.setItem(key, JSON.stringify(list))
   } catch {
     /* ignore */
   }
